@@ -10,6 +10,9 @@ public interface IDatabaseFixture
 {
     bool IsReachable { get; }
 
+    /// <summary>What a result says its dialect is: the literal, not read back from the inspector under test.</summary>
+    string DialectName { get; }
+
     IDatabaseInspector? Inspector { get; }
 
     /// <summary>The demo schema holding the deliberately flawed tables: "public" or "dbo".</summary>

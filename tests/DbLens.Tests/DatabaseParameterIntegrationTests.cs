@@ -26,7 +26,7 @@ public abstract class DatabaseParameterTestsBase(IDatabaseFixture fixture)
             .AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(NullLoggerFactory.Instance)
             .AddSingleton(new ServerPolicy(false, false, false))
             .AddSingleton<IDatabaseInspectorFactory, DatabaseInspectorFactory>()
-            .AddConfiguredDatabases(new ConfigurationBuilder().AddInMemoryCollection([new($"ConnectionStrings:{Dialect}", configured)]).Build())
+            .AddSingleton(new ConfiguredDatabases(new ConfigurationBuilder().AddInMemoryCollection([new($"ConnectionStrings:{Dialect}", configured)]).Build()))
             .BuildServiceProvider();
 
         var overview = await new GetSchemaTool(services, services.GetRequiredService<IDatabaseInspectorFactory>())

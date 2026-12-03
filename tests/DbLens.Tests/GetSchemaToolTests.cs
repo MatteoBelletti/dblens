@@ -35,10 +35,9 @@ public sealed class GetSchemaToolTests
 
     private static GetSchemaTool MakeTool(
         Func<SchemaOverviewRequest, DatabaseSchemaOverview>? handler = null,
-        Action<DatabaseDialect>? onKeyedResolve = null,
         Action<DatabaseDialect, string>? onFactoryCreate = null) =>
         new(
-            Services(handler ?? (_ => MakeOverview()), onKeyedResolve),
+            new StubServices(),
             Factory(handler ?? (_ => MakeOverview()), onFactoryCreate));
 
     // --- request forwarding ---
@@ -71,60 +70,6 @@ public sealed class GetSchemaToolTests
         captured.IncludeSystemSchemas.Should().BeFalse();
     }
 
-    // --- dialect routing ---
-
-    [Fact]
-    public async Task GetSchema_DefaultDialect_IsPostgreSql()
-    {
-        DatabaseDialect? resolved = null;
-        var tool = MakeTool(onKeyedResolve: d => resolved = d);
-
-        await tool.GetSchema();
-
-        resolved.Should().Be(DatabaseDialect.PostgreSql);
-    }
-
-    [Fact]
-    public async Task GetSchema_SqlServerDialect_ResolvesCorrectInspector()
-    {
-        DatabaseDialect? resolved = null;
-        var tool = MakeTool(onKeyedResolve: d => resolved = d);
-
-        await tool.GetSchema(dialect: DatabaseDialect.SqlServer);
-
-        resolved.Should().Be(DatabaseDialect.SqlServer);
-    }
-
-    // --- connection string routing ---
-
-    [Fact]
-    public async Task GetSchema_NoConnectionString_UsesKeyedService()
-    {
-        var usedKeyed = false;
-        var usedFactory = false;
-        var tool = MakeTool(
-            onKeyedResolve: _ => usedKeyed = true,
-            onFactoryCreate: (_, _) => usedFactory = true);
-
-        await tool.GetSchema();
-
-        usedKeyed.Should().BeTrue();
-        usedFactory.Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task GetSchema_EmptyConnectionString_MeansTheConfiguredOne(string connectionString)
-    {
-        var usedKeyed = false;
-        var tool = MakeTool(onKeyedResolve: _ => usedKeyed = true);
-
-        await tool.GetSchema(connectionString: connectionString);
-
-        usedKeyed.Should().BeTrue();
-    }
-
     [Fact]
     public async Task ToolErrors_ExplainABadArgument_InsteadOfHidingIt()
     {
@@ -135,72 +80,6 @@ public sealed class GetSchemaToolTests
         result.IsError.Should().BeTrue();
         result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Single().Text
             .Should().StartWith("Invalid arguments:").And.Contain("DatabaseDialect");
-    }
-
-    [Fact]
-    public async Task GetSchema_WithConnectionString_UsesFactory()
-    {
-        var usedKeyed = false;
-        var usedFactory = false;
-        var tool = MakeTool(
-            onKeyedResolve: _ => usedKeyed = true,
-            onFactoryCreate: (_, _) => usedFactory = true);
-
-        await tool.GetSchema(connectionString: "Host=custom;Database=mydb");
-
-        usedFactory.Should().BeTrue();
-        usedKeyed.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task GetSchema_WithConnectionString_PassesDialectAndStringToFactory()
-    {
-        DatabaseDialect? capturedDialect = null;
-        string? capturedCs = null;
-        var tool = MakeTool(onFactoryCreate: (d, cs) => { capturedDialect = d; capturedCs = cs; });
-
-        await tool.GetSchema(
-            dialect: DatabaseDialect.SqlServer,
-            connectionString: "Server=myserver;Database=prod");
-
-        capturedDialect.Should().Be(DatabaseDialect.SqlServer);
-        capturedCs.Should().Be("Server=myserver;Database=prod");
-    }
-
-    [Fact]
-    public async Task GetSchema_WithDatabase_ChangesOnlyTheDatabaseOfTheConfiguredString()
-    {
-        string? capturedCs = null;
-        var tool = MakeTool(onFactoryCreate: (_, cs) => capturedCs = cs);
-
-        await tool.GetSchema(dialect: DatabaseDialect.PostgreSql, database: "orders; Host=evil");
-
-        var built = new Npgsql.NpgsqlConnectionStringBuilder(capturedCs);
-        built.Database.Should().Be("orders; Host=evil");
-        (built.Host, built.Port, built.Username, built.Password).Should().Be(("localhost", 5433, "dblens_reader", "readerpassword"));
-    }
-
-    [Fact]
-    public async Task GetSchema_WithDatabase_KeepsTheOptionsOfASqlServerString()
-    {
-        string? capturedCs = null;
-        var tool = MakeTool(onFactoryCreate: (_, cs) => capturedCs = cs);
-
-        await tool.GetSchema(dialect: DatabaseDialect.SqlServer, database: "billing");
-
-        var built = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(capturedCs);
-        built.InitialCatalog.Should().Be("billing");
-        (built.DataSource, built.UserID, built.TrustServerCertificate).Should().Be(("localhost,1434", "dblens_reader", true));
-    }
-
-    [Theory]
-    [InlineData("Server=x;Database=prod", null)]
-    [InlineData(null, "saved")]
-    public async Task GetSchema_DatabaseWithAnotherWayToChooseOne_IsAmbiguous(string? connectionString, string? connection)
-    {
-        var call = () => MakeTool().GetSchema(dialect: DatabaseDialect.SqlServer, connectionString: connectionString, connection: connection, database: "other");
-
-        await call.Should().ThrowAsync<ArgumentException>().WithMessage("*not both*");
     }
 
     // --- response shape ---
@@ -260,9 +139,6 @@ public sealed class GetSchemaToolTests
     }
 
     // --- stubs ---
-
-    private static StubServices Services(Func<SchemaOverviewRequest, DatabaseSchemaOverview> handler, Action<DatabaseDialect>? onResolve = null) =>
-        new(() => new Handled(handler), onResolve);
 
     private static StubFactory Factory(Func<SchemaOverviewRequest, DatabaseSchemaOverview> handler, Action<DatabaseDialect, string>? onCreate = null) =>
         new(() => new Handled(handler), onCreate);

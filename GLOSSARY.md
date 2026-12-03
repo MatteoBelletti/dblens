@@ -217,8 +217,8 @@ The words dblens uses in its results and its code, and what each one commits to.
 : `PostgreSql` or `SqlServer`. Every capability exists for both.
 
 **Inspector**
-: `IDatabaseInspector`, the per-dialect object a tool calls. Registered as a keyed singleton by dialect;
-  an ad-hoc one is built for a custom connection string.
+: `IDatabaseInspector`, the per-dialect object a tool calls. Built per call by the factory,
+  for the database the call reaches (the configured one, a named connection, a connection string, another database).
 
 **DatabaseInspectorBase**
 : The dialect-independent half of every inspector: scope, error wrapping, guard, verification loop.

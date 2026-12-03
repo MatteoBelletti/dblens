@@ -20,15 +20,14 @@ public abstract class InspectorTool(IServiceProvider services, IDatabaseInspecto
     protected const string DefaultSchemaHelp = "For unqualified table names. Null = public / dbo.";
 
     /// <summary>
-    /// A caller-supplied connection string gets an ad-hoc inspector; none, or an empty one, the
-    /// configured inspector of the dialect, which is the only configured one when the call names none.
+    /// The inspector of the database a call reaches: the configured one (the only one when the call names no dialect), a
+    /// named connection, a connection string, or the configured server with another database. Always from the factory:
+    /// an inspector holds only a connection string, and the driver pools connections by it.
     /// </summary>
     protected IDatabaseInspector ResolveInspector(DatabaseDialect dialect, string? connectionString, string? connection = null, string? database = null)
     {
         var target = Resolve(dialect, connectionString, connection, database);
-        var inspector = target.Source is TargetSource.Parameter or TargetSource.Named || !string.IsNullOrWhiteSpace(database)
-            ? factory.Create(target.Dialect, target.ConnectionString)
-            : ((IKeyedServiceProvider)services).GetRequiredKeyedService<IDatabaseInspector>(target.Dialect);
+        var inspector = factory.Create(target.Dialect, target.ConnectionString);
 
         if (ToolCall.Current is { } call)
             call.Target = inspector.Describe(target.Source) with { Connection = string.IsNullOrWhiteSpace(connection) ? null : connection };

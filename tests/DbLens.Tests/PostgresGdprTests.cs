@@ -9,7 +9,7 @@ namespace DbLens.Tests;
 /// Requires the dblens-postgres container running with the demo schema.
 /// Skipped automatically when PostgreSQL is not reachable.
 /// </summary>
-public sealed class PostgresGdprTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed class PostgresGdprTests(PostgresFixture fixture) : GdprTestsBase(fixture), IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture = fixture;
 
@@ -30,27 +30,6 @@ public sealed class PostgresGdprTests(PostgresFixture fixture) : IClassFixture<P
     }
 
     // --- PII detection on the demo schema ---
-
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task ScanGdpr_UsersTable_DetectsPiiColumns()
-    {
-        Skip.If(ShouldSkip, TestSkip.Reason);
-
-        var result = await _fixture.Inspector!.ScanGdprAsync(
-            new ScanGdprRequest(Schema: "public", Tables: ["users"]));
-
-        var piiColumns = result.Signals
-            .Where(f => f.RuleId != "missing-gdpr-controls")
-            .SelectMany(f => f.Columns ?? [])
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        piiColumns.Should().Contain("email",         "users.email is PII (contact)");
-        piiColumns.Should().Contain("first_name",    "users.first_name is PII (direct identifier)");
-        piiColumns.Should().Contain("last_name",     "users.last_name is PII (direct identifier)");
-        piiColumns.Should().Contain("phone",         "users.phone is PII (contact)");
-        piiColumns.Should().Contain("date_of_birth", "users.date_of_birth is PII (direct identifier)");
-        piiColumns.Should().Contain("fiscal_code",   "users.fiscal_code is PII (national id)");
-    }
 
     [SkippableFact, Trait("Category", "Integration")]
     public async Task ScanGdpr_UsersTable_FiscalCode_IsNationalId()
@@ -103,26 +82,6 @@ public sealed class PostgresGdprTests(PostgresFixture fixture) : IClassFixture<P
 
     // --- excludeTables ---
 
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task ScanGdpr_ExcludeTables_RemovesTableFromResults()
-    {
-        Skip.If(ShouldSkip, TestSkip.Reason);
-
-        var result = await _fixture.Inspector!.ScanGdprAsync(
-            new ScanGdprRequest(
-                Schema: "public",
-                ExcludeTables: ["users", "addresses", "audit_logs", "payments"]));
-
-        var tables = result.Signals
-            .Select(f => f.Table.Split('.')[1])
-            .Distinct()
-            .ToList();
-
-        tables.Should().NotContain("users");
-        tables.Should().NotContain("addresses");
-        tables.Should().NotContain("audit_logs");
-    }
-
     // --- minConfidence ---
 
     [SkippableFact, Trait("Category", "Integration")]
@@ -142,24 +101,6 @@ public sealed class PostgresGdprTests(PostgresFixture fixture) : IClassFixture<P
     }
 
     // --- summary always-keys ---
-
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task ScanGdpr_Summary_ContainsAllRuleKeys()
-    {
-        Skip.If(ShouldSkip, TestSkip.Reason);
-
-        var result = await _fixture.Inspector!.ScanGdprAsync(
-            new ScanGdprRequest(Schema: "public"));
-
-        result.Summary.ByRule.Keys.Should().Contain(
-            ["pii-identifier", "pii-contact", "pii-financial",
-             "pii-special-category", "pii-location", "missing-gdpr-controls"],
-            "all 6 rule IDs must be present in the summary even when count is 0");
-
-        result.Summary.BySeverity.Keys.Should().Contain(
-            Enum.GetNames<Severity>(),
-            "all severity values must be present in the summary");
-    }
 
     // --- FindingCategory is always Compliance ---
 

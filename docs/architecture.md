@@ -17,7 +17,7 @@ DbLens.Tests       xUnit: pure engine tests + integration tests against both dem
 ```mermaid
 flowchart LR
     C[MCP client] -->|tool call| T[Tool class<br/>DbLens.Mcp/Tools]
-    T -->|ResolveInspector| I[IDatabaseInspector<br/>keyed singleton or ad-hoc]
+    T -->|ResolveInspector| I[IDatabaseInspector<br/>from the factory, per call]
     I --> B[DatabaseInspectorBase<br/>scope · guard · errors · verification]
     B -->|catalog SQL hooks| D[(PostgreSQL / SQL Server)]
     B -->|metadata| E[Pure engine<br/>Analysis/&lt;Feature&gt;]
@@ -26,8 +26,10 @@ flowchart LR
 ```
 
 1. A tool (`[McpServerToolType]`, derived from `InspectorTool`) turns MCP parameters into a request.
-2. `InspectorTool.ResolveInspector` picks the keyed singleton for the dialect, or builds an ad-hoc
-   inspector when the call carries its own `connectionString`.
+2. `InspectorTool.ResolveInspector` works out which database the call reaches (the configured one, a named
+   connection, a `connectionString`, or the configured server with another `database`) and builds the
+   inspector from `DatabaseInspectorFactory`. An inspector holds only a connection string, a logger and the
+   server policy; the drivers pool connections by connection string, so one per call costs nothing.
 3. `DatabaseInspectorBase` resolves the table scope, reads catalog metadata through the dialect's
    hooks, and wraps every `DbException` in a `DatabaseInspectionException`.
 4. A **pure engine** in `Analysis/<Feature>/` turns metadata into findings. Engines never touch a
@@ -180,8 +182,8 @@ ground truth written by hand or found by a separate regex pass (`Fixtures/Docs/*
 
 `DbLens.Mcp` holds what is not about databases:
 
-- `InspectorTool` — the base of every database tool: resolves the inspector for a call (the keyed
-  singleton, or an ad-hoc one for a caller's `connectionString`) and holds the parameter descriptions
+- `InspectorTool` — the base of every database tool: resolves the inspector for a call (always from the
+  factory) and holds the parameter descriptions
   the tools share.
 - `DatabaseInspectorFactory` — builds an inspector for a dialect and connection string, applying the
   server policy. Behind an interface so the tool tests can substitute it.

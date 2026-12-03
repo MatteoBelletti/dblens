@@ -162,3 +162,16 @@ that differs from the plan's, and are kept as they are; the rest was added:
 | `analyze_fragmentation` on large databases | One measurement per index, largest first; 30 s for one, 60 s for the call; what was not measured is named; a caveat for a database restored in the last 30 days. The catalog read and the measurement are separate hooks in the base; the catch of a driver error around one measurement is the second exception to "no try/catch for driver errors", after the probes. PostgreSQL checks `pgstatindex` privilege up front: with every index small, nothing would call it. |
 | `explain_query` with parameters | PostgreSQL: generic plan. Refused with `analyze`. SQL Server: refused (see `tools.md`). |
 | Release | 0.7.0 realigns the plugin and the server (see above). |
+
+## Simplification (after 0.7.0)
+
+What a model reads and what the tests carry, without a change of what dblens does. Numbers in [token-baseline.md](token-baseline.md).
+
+| Point | Decision |
+|---|---|
+| `query_with_receipt` in `tools/list` | Listed only when the operator sets `DbLens:AllowQueryResults`. By default the contract a client is served has 17 tools; the tool's own refusal stays for a host that builds it by hand, but through the server an unlisted tool is simply unknown. Saves 2,059 bytes (about 515 tokens) per session. For the next release notes. `ToolListingTests` ties the served list to `tool-surface.json`. [D] |
+| `null` fields in answers | Not changed: the SDK already leaves them out (0 bytes of 89 KB measured). |
+| Inspectors | Always from `IDatabaseInspectorFactory`, per call: they hold a connection string, a logger and the policy, and the driver pools by connection string. The keyed singletons and the stub that served them are gone. |
+| Integration tests per engine | What is the same on both engines is written once in `<Feature>TestsBase` (schema overview, table details, cascade, fragmentation, GDPR, index analysis); the derived classes keep the cases that need an engine (a type name, a scan mode, the cascade rule of SQL Server). 563 lines fewer, the same 1,406 tests, line coverage not lower. |
+| `DbLens.Docs.Mcp` | Folded into `DbLens.Docs.Cli` (`Mcp/`): one project less, same namespace. |
+| `pgstattuple` outside the `search_path` | `pgstatindex` is called by the schema of its extension; a login that cannot enter that schema gets the permission answer. |

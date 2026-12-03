@@ -30,6 +30,14 @@ public class GlossaryEngineTests
     }
 
     [Fact]
+    public void TheMapDoesNotSendAModelToAToolTheServerMayNotList()
+    {
+        var md = Build().Markdown;
+
+        md.Should().Contain("`query_with_receipt` when the server offers it");
+    }
+
+    [Fact]
     public void IsAValidSkill()
     {
         var md = Build().Markdown;

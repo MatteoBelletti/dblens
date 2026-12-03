@@ -8,7 +8,7 @@ words are written only in the slots, the check passes, and what the code does no
 - `SlotWriter` (pure): lists the slots with the facts of their item and who wrote what is there; writes one
   slot, refusing a person's words, an outdated document, too many lines, long lines, blank lines and HTML
   comments.
-- `DbLens.Docs.Mcp`: the four tools (`get_project_inventory`, `get_doc_slots`, `check_doc_coverage`,
+- `DbLens.Docs.Mcp` (since folded into `DbLens.Docs.Cli`, folder `Mcp/`; the namespace is the same): the four tools (`get_project_inventory`, `get_doc_slots`, `check_doc_coverage`,
   `set_doc_slot`) and a `DocsWorkspace` fixed at start-up. Hosted by `dblens-docs mcp`.
 - `plugins/dblens-docs`: `slot-rules`, agents `writer` and `reviewer`, the `fill-slots` workflow and skill,
   and the `fill` eval.

@@ -80,17 +80,3 @@ public sealed class ConfiguredDatabases(IConfiguration configuration)
             $"No database is configured for {dialect}: pass connectionString, or set ConnectionStrings__{dialect} " +
             "in the server's environment.");
 }
-
-public static class ConfiguredDatabasesRegistration
-{
-    /// <summary>One inspector per dialect, keyed by it, built on first use from <see cref="ConfiguredDatabases"/>.</summary>
-    public static IServiceCollection AddConfiguredDatabases(this IServiceCollection services, IConfiguration configuration)
-    {
-        services.AddSingleton(new ConfiguredDatabases(configuration));
-        foreach (var dialect in Enum.GetValues<DatabaseDialect>())
-            services.AddKeyedSingleton<IDatabaseInspector>(dialect, (sp, _) =>
-                sp.GetRequiredService<IDatabaseInspectorFactory>().Create(
-                    dialect, sp.GetRequiredService<ConfiguredDatabases>().Require(dialect).ConnectionString));
-        return services;
-    }
-}

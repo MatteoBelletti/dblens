@@ -36,7 +36,7 @@ line (`scripts/generate-ef-fixtures.sh`); the EF tests apply the same file.
 | `DbLens.EfCore` | reading EF Core snapshots as text (Roslyn); referenced by `DbLens.Mcp` and `DbLens.Docs` only |
 | `DbLens.Docs` | the inventory of a .NET solution read from syntax (Roslyn, XML, YAML for compose files) with its overview (components, events, links, flows), a **pure engine** over files handed in; `SolutionReader` is its one I/O. Never referenced by `DbLens.Mcp`; its permission is in docs/safety.md |
 | `DbLens.Docs/Documents/` | the generated Markdown (regions, slots, scaffold, check), pure over text; `DocsFolder` is its one disk access ([guide](docs/dblens-docs.md)) |
-| `DbLens.Docs.Cli`, `DbLens.Docs.Mcp` | the `dblens-docs` command; the MCP tools it serves with `dblens-docs mcp` (read inventory and slots, write one slot, no path parameter) |
+| `DbLens.Docs.Cli` (`Mcp/`) | the `dblens-docs` command; the MCP tools it serves with `dblens-docs mcp` (read inventory and slots, write one slot, no path parameter) |
 | `plugins/dblens-docs/` | the writer plugin: agents, `slot-rules`, the `fill-slots` workflow and its eval; not in the marketplace, no published pin |
 | `DbLens.Mcp/Tools/` | thin tools deriving from `InspectorTool` |
 | `plugins/dblens/` | the optional Claude Code plugin: agents, the `audit` workflow, skills, evals ([decisions](docs/roadmap/decisions.md)) — prompts only, no logic the server lacks; its one command, `dotnet ef migrations script`, runs only when the audit's `efScript` allows it |
@@ -186,7 +186,7 @@ Probes are dblens's own SQL and skip layer 3, never layers 1 and 2.
   `NotFoundCaveat(details)` via `WithCaveats`; an empty scope returns `Empty()` with that caveat.
 - A hook opens with `OpenAsync`, builds with `Command`, reads with `ReadAllAsync` and the `DbReading`
   extensions (`Text`, `Number`, `Flag`…), and runs caller or probe SQL through
-  `InRolledBackTransactionAsync`. No `try`/`catch` for driver errors: `RunAsync` wraps them. The exceptions are the probes, the one-index-at-a-time fragmentation measurement and the cleanup of a prepared statement: a failure there must not take the rest, or the real error, with it.
+  `InRolledBackTransactionAsync`. No `try`/`catch` for driver errors: `RunAsync` wraps them. The exceptions are the probes, the fragmentation measurement (one index at a time, and the check that the login may run `pgstatindex`) and the cleanup of a prepared statement: a failure there must not take the rest, or the real error, with it.
 - A table is a `(schema, name)` pair from the catalog. Never join one into `"schema.name"` and split
   it again: names may contain dots. Only a name the caller typed goes through `ParseTableNames`.
 - A catalog shape the demo schema lacks (partitions, odd names, index kinds) gets a table in the

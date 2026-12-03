@@ -59,7 +59,9 @@ public sealed class AnalyzeTableHygieneToolTests(PostgresFixture fixture) : ICla
         var folder = Directory.CreateTempSubdirectory("dblens-snapshot-");
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "BrokenModelSnapshot.cs"), "class NotASnapshot { }");
+            // The reader takes the parent of the snapshot's folder as its root: a private one, not the temp folder every test shares.
+            Directory.CreateDirectory(Path.Combine(folder.FullName, "Migrations"));
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "Migrations", "BrokenModelSnapshot.cs"), "class NotASnapshot { }");
             var tool = new DbLens.Mcp.Tools.AnalyzeTableHygieneTool(
                 Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(new Microsoft.Extensions.DependencyInjection.ServiceCollection()),
                 new DbLens.Mcp.Infrastructure.DatabaseInspectorFactory(
