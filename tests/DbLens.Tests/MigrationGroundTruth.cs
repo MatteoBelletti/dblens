@@ -112,10 +112,26 @@ internal static partial class MigrationGroundTruth
     {
         await Wal(conn, unit.SmallSql!);
         await Wal(conn, unit.Sql);
-        var (_, small1) = await Wal(conn, unit.SmallSql!);
-        var (_, small2) = await Wal(conn, unit.SmallSql!);
-        var (mode, large1) = await Wal(conn, unit.Sql);
-        var (_, large2) = await Wal(conn, unit.Sql);
+
+        // The insert position is the whole server's: whatever else writes meanwhile (the other tests) adds to the count and never
+        // takes from it, so the two lowest of five runs are the ones to compare.
+        var mode = "none";
+        async Task<(long, long)> TwoLowest(string sql)
+        {
+            var bytes = new List<long>();
+            for (var i = 0; i < 5; i++)
+            {
+                var (m, b) = await Wal(conn, sql);
+                mode = m;
+                bytes.Add(b);
+            }
+
+            bytes.Sort();
+            return (bytes[0], bytes[1]);
+        }
+
+        var (small1, small2) = await TwoLowest(unit.SmallSql!);
+        var (large1, large2) = await TwoLowest(unit.Sql);
 
         var (rewrite, evidence) = Verdict(small1, small2, large1, large2, DataChangeCases.SmallRows, DataChangeCases.LargeRows);
         return new(mode, false, false, rewrite, evidence.Replace("log", "WAL"));

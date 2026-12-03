@@ -154,7 +154,7 @@ public static class DdlClassifier
 
     // SQL Server folds type changes into ALTER COLUMN <name> <type> with no TYPE keyword.
     private static readonly Regex SqlServerAlterColumnRx =
-        new($@"^\s*ALTER\s+COLUMN\s+(?<column>{Ident})\s+(?<type>[A-Za-z]\w*(?:\s*\([^)]*\))?)\s*(?<rest>.*)$", Opts);
+        new($@"^\s*ALTER\s+COLUMN\s+(?<column>{Ident})\s+(?!(?:ADD|DROP|SET|RESET|RESTART)\b)(?<type>[A-Za-z]\w*(?:\s*\([^)]*\))?)\s*(?<rest>.*)$", Opts);
 
     // SQL Server's default is a constraint added FOR a column: ADD DEFAULT 0 FOR c, or ADD CONSTRAINT df DEFAULT 0 FOR c.
     private static readonly Regex AddDefaultForRx =
@@ -491,7 +491,8 @@ public static class DdlClassifier
             return Build(sql, MigrationOperationKind.DropColumn, schema, table,
                 Clean(dc.Groups["column"].Value), false);
 
-        // SQL Server writes a type change as ALTER COLUMN <name> <type>, with no TYPE keyword.
+        // SQL Server writes a type change as ALTER COLUMN <name> <type>, with no TYPE keyword. The other actions of ALTER COLUMN
+        // (ADD GENERATED AS IDENTITY, DROP IDENTITY, SET STATISTICS, ADD MASKED...) start with a verb, not a type.
         if (rest.StartsWith("ALTER COLUMN", StringComparison.OrdinalIgnoreCase)
             && SqlServerAlterColumnRx.Match(rest) is { Success: true } ssac)
         {
