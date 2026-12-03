@@ -210,12 +210,21 @@ public sealed class MigrationEfCorpusTests
     }
 
     [Theory]
-    [InlineData("ALTER TABLE t\n\nDROP COLUMN x;", MigrationOperationKind.DropColumn)]
-    [InlineData("ALTER TABLE t ADD a int,\n\n  DROP COLUMN b;", MigrationOperationKind.AddColumn)]
-    [InlineData("ALTER TABLE shop.orders\n\n  ALTER COLUMN total TYPE bigint;", MigrationOperationKind.AlterColumnType)]
-    [InlineData("CREATE TABLE t (\n  a int,\n\n  DROP int\n);", MigrationOperationKind.CreateTable)]
-    public void ABlankLineInsideADdlStatement_IsNotWhereItEnds(string script, MigrationOperationKind first) =>
-        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).First().Kind.Should().Be(first);
+    [InlineData("ALTER TABLE t\n\nDROP COLUMN x;", "DropColumn")]
+    [InlineData("ALTER TABLE t ADD a int,\n\n  DROP COLUMN b;", "AddColumn,DropColumn")]
+    [InlineData("ALTER TABLE shop.orders\n\n  ALTER COLUMN total TYPE bigint;", "AlterColumnType")]
+    [InlineData("ALTER TABLE shop.orders\n\n  ALTER total TYPE bigint;", "AlterColumnType")]
+    [InlineData("CREATE TABLE t (\n  a int,\n\n  DROP int\n);", "CreateTable")]
+    public void ABlankLineInsideADdlStatement_IsNotWhereItEnds(string script, string kinds) =>
+        string.Join(",", DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Select(s => s.Kind)).Should().Be(kinds);
+
+    [Theory]
+    [InlineData("ALTER TABLE shop.a ADD x int\n\nALTER TABLE shop.b DROP COLUMN y;", MigrationOperationKind.AddColumn, MigrationOperationKind.DropColumn)]
+    [InlineData("CREATE VIEW v AS SELECT 1\n\nDROP TABLE shop.t;", Unknown, MigrationOperationKind.DropTable)]
+    [InlineData("SELECT setval('s', 1)\n\nDROP TABLE shop.t;", Unknown, MigrationOperationKind.DropTable)]
+    [InlineData("DO $$ BEGIN PERFORM 1; END $$\n\nTRUNCATE TABLE shop.t;", Unknown, MigrationOperationKind.TruncateTable)]
+    public void AStatementWithoutItsSemicolon_DoesNotHideTheOneAfterIt(string script, MigrationOperationKind first, MigrationOperationKind second) =>
+        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Select(s => s.Kind).Should().Equal(first, second);
 
     [Fact]
     public void ABlankLineInsideAStringOrParentheses_IsNotWhereADataChangeEnds()

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using DbLens.Core.Models;
 
@@ -78,6 +79,16 @@ public static class DdlClassifier
     private static readonly Regex EfDropDefaultRx =
         new($@"^\s*IF\s+@(?<var>\w+)\s+IS\s+NOT\s+NULL\s+EXEC\s*\(\s*N?'(?<alter>ALTER\s+TABLE\s+{QualifiedName}\s+DROP\s+CONSTRAINT\s+)" +
             @"\[?'\s*\+\s*@\k<var>\s*\+\s*'\]?;?'\s*\)\s*;?\s*$", Opts);
+
+    // EF writes migrationBuilder.Sql(...) as it was given, and a text without its own semicolon runs into the next operation,
+    // which it is separated from by a blank line. Cut there so the operation behind it is classified too. Only a line that
+    // starts an operation of its own is a cut: a blank line before DROP COLUMN or ALTER COLUMN is the author's, inside an ALTER TABLE.
+    private static readonly Regex RunTogetherRx =
+        new(@"\r?\n[ \t]*\r?\n(?=[ \t]*(?:CREATE|TRUNCATE|UPDATE|DELETE|INSERT)\b" +
+            @"|[ \t]*ALTER\s+(?:TABLE|SEQUENCE|INDEX|VIEW|MATERIALIZED|FUNCTION|PROCEDURE|SCHEMA|TYPE|EXTENSION|DOMAIN|TRIGGER|DATABASE|ROLE|USER|POLICY)\b" +
+            @"|[ \t]*DROP\s+(?:TABLE|SEQUENCE|INDEX|VIEW|MATERIALIZED|FUNCTION|PROCEDURE|SCHEMA|TYPE|EXTENSION|DOMAIN|TRIGGER|DATABASE|ROLE|USER|POLICY)\b)", Opts);
+
+    private static readonly Regex SpRenameNameRx = new(Ident, Opts);
 
     // ── T-SQL scripts: GO ends a batch, and statements need no separator ──────
 
@@ -203,20 +214,10 @@ public static class DdlClassifier
                     .Where(s => s.Length > 0));
     }
 
-    // EF writes migrationBuilder.Sql(...) as it was given, and a data change without its own semicolon runs into the next
-    // operation, which it is separated from by a blank line. Cut there so the operation behind it is classified too. Only
-    // a data change is cut: a blank line inside an ALTER TABLE or a CREATE is the author's, and cutting it would hide the action.
-    private static readonly Regex DataChangeRx = new(@"^\s*(?:UPDATE|DELETE|INSERT)\b", Opts);
-
-    private static readonly Regex RunTogetherRx =
-        new(@"\r?\n[ \t]*\r?\n(?=[ \t]*(?:ALTER|CREATE|DROP|TRUNCATE|UPDATE|DELETE|INSERT)\b)", Opts);
-
     private static IEnumerable<string> SplitRunTogether(string statement, DatabaseDialect dialect)
     {
-        if (!DataChangeRx.IsMatch(statement)) return [statement];
-
         List<string> parts = [];
-        var current = new System.Text.StringBuilder();
+        var current = new StringBuilder();
         var depth = 0;
 
         foreach (var segment in SqlText.Segments(statement, dialect))
@@ -359,8 +360,6 @@ public static class DdlClassifier
 
         return null;
     }
-
-    private static readonly Regex SpRenameNameRx = new(Ident, Opts);
 
     private static MigrationStatement ClassifyAlterTable(
         string sql, string? schema, string? table, string rest)

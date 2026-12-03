@@ -115,7 +115,7 @@ public static class MigrationSafetyEngine
             case MigrationOperationKind.AddColumn when statement.IsStoredComputed:
                 yield return BuildRewriteFinding(statement, context, target, isLarge, dialect,
                     "Adding a stored computed column evaluates its expression for every existing row, " +
-                    "which rewrites the table.");
+                    "which rewrites the table.", isTypeChange: false);
                 break;
 
             case MigrationOperationKind.AddColumn when statement.HasVolatileDefault:
@@ -139,7 +139,9 @@ public static class MigrationSafetyEngine
                           "scan by first adding a NOT VALID CHECK (col IS NOT NULL), validating it, then " +
                           "setting NOT NULL."
                         : "Changing a column to NOT NULL scans the table to verify no NULLs remain and " +
-                          "holds a schema modification lock throughout.");
+                          "holds a schema modification lock throughout. The statement also restates the " +
+                          "column's type: if that differs from the current one, every row is rewritten, " +
+                          "which the script alone does not show.");
                 break;
 
             case MigrationOperationKind.CreateIndex when !statement.IsConcurrent:
@@ -175,7 +177,7 @@ public static class MigrationSafetyEngine
 
     private static Finding BuildRewriteFinding(
         MigrationStatement statement, MigrationTableContext? context, string target,
-        bool isLarge, DatabaseDialect dialect, string why)
+        bool isLarge, DatabaseDialect dialect, string why, bool isTypeChange = true)
     {
         return new Finding(
             RuleId:     MigrationRuleIds.TableRewrite,
@@ -190,11 +192,14 @@ public static class MigrationSafetyEngine
                 why + " " + SizeSentence(context) +
                 (isLarge
                     ? " At this size the rewrite will hold the lock long enough to stall all traffic " +
-                      "against the table. Consider the expand-and-contract pattern: add a new column, " +
-                      "backfill it in batches, switch reads and writes over, then drop the old column."
+                      "against the table." +
+                      (isTypeChange
+                          ? " Consider the expand-and-contract pattern: add a new column, " +
+                            "backfill it in batches, switch reads and writes over, then drop the old column."
+                          : "")
                     : " At this size the rewrite should complete quickly, but it still takes an " +
                       "exclusive lock for its duration.") +
-                (dialect == DatabaseDialect.PostgreSql
+                (dialect == DatabaseDialect.PostgreSql && isTypeChange
                     ? " Note that PostgreSQL avoids the rewrite for some type changes (for example " +
                       "widening varchar); verify against your server version."
                     : ""),
