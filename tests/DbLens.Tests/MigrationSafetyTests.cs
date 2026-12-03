@@ -59,7 +59,7 @@ public sealed class MigrationSafetyTests
     [InlineData("ALTER TABLE orders DROP CONSTRAINT fk_u", MigrationOperationKind.DropConstraint)]
     public void Classifier_RecognizesStatementShape(string sql, MigrationOperationKind expected)
     {
-        DdlClassifier.ClassifyOne(sql).Kind.Should().Be(expected);
+        DdlClassifier.ClassifyOne(sql, DatabaseDialect.PostgreSql).Kind.Should().Be(expected);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class MigrationSafetyTests
     [Fact]
     public void Classifier_ExtractsSchemaAndTable()
     {
-        var s = DdlClassifier.ClassifyOne("ALTER TABLE app.users ADD COLUMN x TEXT");
+        var s = DdlClassifier.ClassifyOne("ALTER TABLE app.users ADD COLUMN x TEXT", DatabaseDialect.PostgreSql);
 
         s.Schema.Should().Be("app");
         s.Table.Should().Be("users");
@@ -94,7 +94,7 @@ public sealed class MigrationSafetyTests
     [Fact]
     public void Classifier_HandlesQuotedAndBracketedIdentifiers()
     {
-        DdlClassifier.ClassifyOne("ALTER TABLE [dbo].[users] DROP COLUMN [nickname]")
+        DdlClassifier.ClassifyOne("ALTER TABLE [dbo].[users] DROP COLUMN [nickname]", DatabaseDialect.SqlServer)
             .Should().Match<MigrationStatement>(s =>
                 s.Schema == "dbo" && s.Table == "users" && s.ObjectName == "nickname");
     }
@@ -102,13 +102,13 @@ public sealed class MigrationSafetyTests
     [Fact]
     public void Classifier_DetectsConcurrentIndexBuild()
     {
-        DdlClassifier.ClassifyOne("CREATE INDEX CONCURRENTLY idx ON users(email)")
+        DdlClassifier.ClassifyOne("CREATE INDEX CONCURRENTLY idx ON users(email)", DatabaseDialect.PostgreSql)
             .IsConcurrent.Should().BeTrue();
 
-        DdlClassifier.ClassifyOne("CREATE INDEX idx ON users(email) WITH (ONLINE = ON)")
+        DdlClassifier.ClassifyOne("CREATE INDEX idx ON users(email) WITH (ONLINE = ON)", DatabaseDialect.PostgreSql)
             .IsConcurrent.Should().BeTrue();
 
-        DdlClassifier.ClassifyOne("CREATE INDEX idx ON users(email)")
+        DdlClassifier.ClassifyOne("CREATE INDEX idx ON users(email)", DatabaseDialect.PostgreSql)
             .IsConcurrent.Should().BeFalse();
     }
 
@@ -116,17 +116,17 @@ public sealed class MigrationSafetyTests
     public void Classifier_DetectsNotValidConstraint()
     {
         DdlClassifier.ClassifyOne(
-                "ALTER TABLE orders ADD CONSTRAINT fk FOREIGN KEY (u) REFERENCES users(id) NOT VALID")
+                "ALTER TABLE orders ADD CONSTRAINT fk FOREIGN KEY (u) REFERENCES users(id) NOT VALID", DatabaseDialect.PostgreSql)
             .IsNotValid.Should().BeTrue();
     }
 
     [Fact]
     public void Classifier_DistinguishesConstantFromVolatileDefault()
     {
-        DdlClassifier.ClassifyOne("ALTER TABLE users ADD COLUMN a INT DEFAULT 0")
+        DdlClassifier.ClassifyOne("ALTER TABLE users ADD COLUMN a INT DEFAULT 0", DatabaseDialect.PostgreSql)
             .HasVolatileDefault.Should().BeFalse();
 
-        DdlClassifier.ClassifyOne("ALTER TABLE users ADD COLUMN a TIMESTAMPTZ DEFAULT NOW()")
+        DdlClassifier.ClassifyOne("ALTER TABLE users ADD COLUMN a TIMESTAMPTZ DEFAULT NOW()", DatabaseDialect.PostgreSql)
             .HasVolatileDefault.Should().BeTrue();
     }
 
@@ -155,7 +155,7 @@ public sealed class MigrationSafetyTests
     [Fact]
     public void Classifier_ReturnsUnknownForUnrecognizedShape()
     {
-        DdlClassifier.ClassifyOne("CREATE TRIGGER trg BEFORE INSERT ON users EXECUTE FUNCTION f()")
+        DdlClassifier.ClassifyOne("CREATE TRIGGER trg BEFORE INSERT ON users EXECUTE FUNCTION f()", DatabaseDialect.PostgreSql)
             .Kind.Should().Be(MigrationOperationKind.Unknown);
     }
 

@@ -41,6 +41,19 @@ public static class DdlClassifier
     private static readonly Regex TruncateRx =
         new($@"^\s*TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?{QualifiedName}", Opts);
 
+    private static readonly Regex UpdateRx =
+        new($@"^\s*UPDATE\s+(?:ONLY\s+)?{QualifiedName}\s+(?:(?:AS\s+)?{Ident}\s+)?SET\b", Opts);
+
+    // T-SQL allows DELETE without FROM; DELETE TOP (n) is a batch of its own and is not read.
+    private static readonly Regex DeleteRx =
+        new($@"^\s*DELETE\s+(?:FROM\s+)?(?:ONLY\s+)?(?!TOP\b){QualifiedName}(?:\s|;|$)", Opts);
+
+    // UPDATE p SET ... FROM shop.products p JOIN ...: the name after the verb is the alias of a table of the FROM clause.
+    private static readonly Regex FromAliasRx =
+        new($@"\bFROM\s+{QualifiedName}(?:\s+AS)?\s+(?!(?:WHERE|FROM|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|OUTER|ON|SET|WITH|GROUP|ORDER|UNION|OUTPUT)\b)(?<alias>{Ident})\b", Opts);
+
+    private static readonly Regex WhereRx = new(@"\bWHERE\b", Opts);
+
     private static readonly Regex CreateSequenceRx =
         new($@"^\s*CREATE\s+SEQUENCE\s+(?:IF\s+NOT\s+EXISTS\s+)?{QualifiedName}", Opts);
 
@@ -199,8 +212,8 @@ public static class DdlClassifier
         return [.. statements
             .Where((s, i) => !IsEfBookkeeping(statements, i))
             .SelectMany(s => EfDropDefaultRx.Match(s) is { Success: true } drop
-                ? [ClassifyOne($"{drop.Groups["alter"].Value}[@{drop.Groups["var"].Value}]") with { RawSql = s.Trim() }]
-                : Expand(s, dialect).Select(ClassifyOne))];
+                ? [ClassifyOne($"{drop.Groups["alter"].Value}[@{drop.Groups["var"].Value}]", dialect) with { RawSql = s.Trim() }]
+                : Expand(s, dialect).Select(e => ClassifyOne(e, dialect)))];
     }
 
     // A DECLARE is EF's only when its default-constraint lookup into the same variable comes next.
@@ -262,6 +275,59 @@ public static class DdlClassifier
         return parts.Where(p => p.Length > 0);
     }
 
+    private static readonly Regex OtherStatementRx =
+        new(@"\b(?:DROP|ALTER|CREATE|TRUNCATE|EXEC|EXECUTE|INSERT|MERGE|GRANT|REVOKE|SELECT|IF|WHILE|BEGIN|PRINT|DECLARE|WAITFOR|RETURN|GOTO)\b", Opts);
+
+    // SQL Server runs statements together without a separator: an UPDATE or DELETE that names another statement's verb is
+    // not read as the data change alone, and stays unrecognized.
+    // A subquery's SELECT is inside parentheses: only what stands at the top of the statement counts.
+    private static bool IsOnlyDataChange(string sql, DatabaseDialect dialect) =>
+        !OtherStatementRx.IsMatch(WithoutParentheses(SqlText.StripCommentsAndStrings(sql, dialect)));
+
+    private static string WithoutParentheses(string code)
+    {
+        var top = new StringBuilder();
+        var depth = 0;
+        foreach (var c in code)
+        {
+            if (c == '(') depth++;
+            else if (c == ')') depth = Math.Max(0, depth - 1);
+            else if (depth == 0) top.Append(c);
+        }
+
+        return top.ToString();
+    }
+
+    private static MigrationStatement ClassifyData(string sql, MigrationOperationKind kind, Match match, DatabaseDialect dialect)
+    {
+        var (schema, table) = Qualified(match);
+
+        // The target may be the alias of a table in the FROM clause: the table is what the catalog knows.
+        if (table is not null && FromAliasRx.Matches(sql).FirstOrDefault(m => string.Equals(Clean(m.Groups["alias"].Value), table, StringComparison.OrdinalIgnoreCase)) is { } from)
+            (schema, table) = Qualified(from);
+
+        return Build(sql, kind, schema, table, table, false) with { HasWhere = HasTopLevelWhere(sql, dialect) };
+    }
+
+    /// <summary>A WHERE of the statement itself: not one inside a subquery's parentheses, a string or a comment.</summary>
+    private static bool HasTopLevelWhere(string sql, DatabaseDialect dialect)
+    {
+        var code = SqlText.StripCommentsAndStrings(sql, dialect);
+        var depth = 0;
+        var from = 0;
+
+        for (var i = 0; i <= code.Length; i++)
+        {
+            if (i < code.Length && code[i] is not ('(' or ')')) continue;
+
+            if (depth == 0 && WhereRx.IsMatch(code[from..i])) return true;
+            if (i < code.Length) depth += code[i] == '(' ? 1 : -1;
+            from = i + 1;
+        }
+
+        return false;
+    }
+
     private static int Depth(string code) => code.Count(c => c == '(') - code.Count(c => c == ')');
 
     /// <summary>
@@ -295,7 +361,7 @@ public static class DdlClassifier
         }
     }
 
-    public static MigrationStatement ClassifyOne(string statement)
+    public static MigrationStatement ClassifyOne(string statement, DatabaseDialect dialect)
     {
         var sql = statement.Trim();
 
@@ -335,6 +401,12 @@ public static class DdlClassifier
             var (schema, table) = Qualified(tr);
             return Build(sql, MigrationOperationKind.TruncateTable, schema, table, table, false);
         }
+
+        if (UpdateRx.Match(sql) is { Success: true } up && IsOnlyDataChange(sql, dialect))
+            return ClassifyData(sql, MigrationOperationKind.UpdateRows, up, dialect);
+
+        if (DeleteRx.Match(sql) is { Success: true } del && IsOnlyDataChange(sql, dialect))
+            return ClassifyData(sql, MigrationOperationKind.DeleteRows, del, dialect);
 
         if (CreateSequenceRx.Match(sql) is { Success: true } cs)
         {

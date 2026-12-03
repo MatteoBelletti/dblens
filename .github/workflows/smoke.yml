@@ -1,0 +1,90 @@
+name: Smoke
+
+# Does the published release work for someone who has only the README? A clean runner gets the demo
+# databases (docker-compose.yml and db/, nothing else of the repository), installs dblens the way the
+# README says, and calls ping, get_schema and check_migration_safety over stdio for each dialect.
+# The Release workflow starts it with the version it published; by hand, give the version to check.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to check, e.g. 0.8.0"
+        required: true
+
+env:
+  DOTNET_CLI_UI_LANGUAGE: en
+  DOTNET_NOLOGO: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        env:
+          version: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a version: $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: ${{ matrix.source }}
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [nuget-tool, linux-x64-binary]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ConnectionStrings__PostgreSql: Host=localhost;Port=5433;Database=dblens_demo;Username=dblens_reader;Password=readerpassword
+      ConnectionStrings__SqlServer: Server=localhost,1434;Database=dblens_demo;User Id=dblens_reader;Password=ReaderPassword123!;TrustServerCertificate=true
+
+    steps:
+      # Only what a user has of the repository: the demo databases. The client is the one script of the checkout.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            docker-compose.yml
+            db
+            scripts/smoke-client.py
+          sparse-checkout-cone-mode: false
+
+      - name: Start the demo databases
+        run: docker compose up -d --wait postgres sqlserver && docker compose up sqlserver-init
+
+      - name: Install the .NET tool (README)
+        if: matrix.source == 'nuget-tool'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install and call
+        if: matrix.source == 'nuget-tool'
+        run: |
+          set -euo pipefail
+          # NuGet lists a package some minutes after the push.
+          for i in $(seq 1 20); do
+            dotnet tool install -g DbLens.Mcp --version "$VERSION" && break
+            [ "$i" = 20 ] && exit 1
+            sleep 30
+          done
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          python3 scripts/smoke-client.py dblens
+
+      - name: Download the binary and call
+        if: matrix.source == 'linux-x64-binary'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dblens"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "dblens-$VERSION-linux-x64.zip" --dir "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/dblens-$VERSION-linux-x64.zip" -d "$RUNNER_TEMP/dblens"
+          chmod +x "$RUNNER_TEMP/dblens/DbLens.Mcp"
+          python3 scripts/smoke-client.py "$RUNNER_TEMP/dblens/DbLens.Mcp"

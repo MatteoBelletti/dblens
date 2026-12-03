@@ -23,9 +23,8 @@ public sealed class MigrationEfCorpusTests
 
     private static readonly (MigrationOperationKind, string?, string?, string?)[] PostgresScript =
     [
-        // migrationBuilder.Sql: the script holds the text as written, and a data change is no DDL. It gets no lock
-        // claim, so it is reported as unrecognized, which is what a reviewer needs to hear about a backfill.
-        Op(Unknown, null, null, null),
+        // migrationBuilder.Sql: the script holds the text as written. An UPDATE is a data change, reported as one.
+        Op(MigrationOperationKind.UpdateRows, "orders", "orders"),
         Op(MigrationOperationKind.DropConstraint, "categories", "FK_categories_categories_parent_id"),
         Op(MigrationOperationKind.DropConstraint, "products", "FK_products_categories_category_id"),
         Op(MigrationOperationKind.DropIndex, null, "ix_products_sku"),
@@ -39,7 +38,7 @@ public sealed class MigrationEfCorpusTests
         Op(MigrationOperationKind.CreateSequence, null, "order_numbers"),
         Op(MigrationOperationKind.AlterColumnType, "products", "name"),
         // The UPDATE EF writes before it makes a column NOT NULL.
-        Op(Unknown, null, null, null),
+        Op(MigrationOperationKind.UpdateRows, "products", "products"),
         Op(MigrationOperationKind.SetNotNull, "products", "category_id"),
         Op(MigrationOperationKind.SetColumnDefault, "products", "category_id"),
         Op(MigrationOperationKind.AddColumn, "products", "description"),
@@ -63,7 +62,7 @@ public sealed class MigrationEfCorpusTests
 
     private static readonly (MigrationOperationKind, string?, string?, string?)[] SqlServerScript =
     [
-        Op(Unknown, null, null, null),
+        Op(MigrationOperationKind.UpdateRows, "orders", "orders"),
         Op(MigrationOperationKind.DropConstraint, "categories", "FK_categories_categories_parent_id"),
         Op(MigrationOperationKind.DropConstraint, "products", "FK_products_categories_category_id"),
         // DROP INDEX [ix] ON [schema].[table]: the classifier reads the index and not the table it is on.
@@ -85,7 +84,7 @@ public sealed class MigrationEfCorpusTests
         Op(MigrationOperationKind.SetNotNull, "products", "name"),
         Op(MigrationOperationKind.DropIndex, null, "IX_products_category_id", schema: null),
         Op(MigrationOperationKind.DropConstraint, "products", "@var"),
-        Op(Unknown, null, null, null),
+        Op(MigrationOperationKind.UpdateRows, "products", "products"),
         Op(MigrationOperationKind.SetNotNull, "products", "category_id"),
         Op(MigrationOperationKind.SetColumnDefault, "products", "category_id"),
         Op(MigrationOperationKind.CreateIndex, "products", "IX_products_category_id"),
@@ -115,10 +114,12 @@ public sealed class MigrationEfCorpusTests
     // not a lock, has none: the sequence, the defaults, the nullable and virtual columns, the drops of constraints and indexes.
     private static readonly (MigrationOperationKind, string, string, Severity)[] PostgresFindings =
     [
+        (MigrationOperationKind.UpdateRows, "orders", MigrationRuleIds.DataBackfill, Severity.Medium),
         (MigrationOperationKind.DropColumn, "stock", MigrationRuleIds.Destructive, Severity.Critical),
         (MigrationOperationKind.RenameTable, "categories", MigrationRuleIds.BlockingLock, Severity.Medium),
         (MigrationOperationKind.RenameColumn, "phone", MigrationRuleIds.BlockingLock, Severity.Medium),
         (MigrationOperationKind.AlterColumnType, "name", MigrationRuleIds.TableRewrite, Severity.Critical),
+        (MigrationOperationKind.UpdateRows, "products", MigrationRuleIds.DataBackfill, Severity.Medium),
         (MigrationOperationKind.SetNotNull, "category_id", MigrationRuleIds.BlockingLock, Severity.High),
         (MigrationOperationKind.AlterColumnType, "status", MigrationRuleIds.TableRewrite, Severity.Critical),
         (MigrationOperationKind.AlterColumnType, "quantity", MigrationRuleIds.TableRewrite, Severity.Critical),
@@ -138,10 +139,12 @@ public sealed class MigrationEfCorpusTests
     // PERSISTED column is: the virtual one is not.
     private static readonly (MigrationOperationKind, string, string, Severity)[] SqlServerFindings =
     [
+        (MigrationOperationKind.UpdateRows, "orders", MigrationRuleIds.DataBackfill, Severity.Medium),
         (MigrationOperationKind.DropColumn, "stock", MigrationRuleIds.Destructive, Severity.Critical),
         (MigrationOperationKind.RenameTable, "categories", MigrationRuleIds.BlockingLock, Severity.Medium),
         (MigrationOperationKind.RenameColumn, "phone", MigrationRuleIds.BlockingLock, Severity.Medium),
         (MigrationOperationKind.SetNotNull, "name", MigrationRuleIds.BlockingLock, Severity.High),
+        (MigrationOperationKind.UpdateRows, "products", MigrationRuleIds.DataBackfill, Severity.Medium),
         (MigrationOperationKind.SetNotNull, "category_id", MigrationRuleIds.BlockingLock, Severity.High),
         (MigrationOperationKind.CreateIndex, "IX_products_category_id", MigrationRuleIds.IndexNotConcurrent, Severity.High),
         (MigrationOperationKind.SetNotNull, "status", MigrationRuleIds.BlockingLock, Severity.High),
@@ -172,13 +175,13 @@ public sealed class MigrationEfCorpusTests
     [InlineData(8, "SqlServer")]
     [InlineData(9, "SqlServer")]
     [InlineData(10, "SqlServer")]
-    public void EveryStatementEfWrites_IsClassified_AndOnlyTheDataChangesAreNot(int major, string provider)
+    public void EveryStatementEfWrites_IsClassified(int major, string provider)
     {
         var (statements, script, _) = Read(major, provider);
 
         statements.Select(s => (s.Kind, s.Schema, s.Table, s.ObjectName is null ? null : Regex.Replace(s.ObjectName, @"^@var\d*$", "@var")))
             .Should().Equal(provider == "PostgreSql" ? PostgresScript : SqlServerScript);
-        statements.Where(s => s.Kind == Unknown).Should().OnlyContain(s => s.RawSql.StartsWith("UPDATE", StringComparison.Ordinal));
+        statements.Should().NotContain(s => s.Kind == Unknown);
         statements.Should().OnlyContain(s => script.Contains(s.RawSql));
     }
 
@@ -200,7 +203,7 @@ public sealed class MigrationEfCorpusTests
         result.Findings.Where(f => f.RuleId != MigrationRuleIds.Summary)
             .Select(f => (Enum.Parse<MigrationOperationKind>((string)f.Metadata!["kind"]), (string)f.Metadata["object"], f.RuleId, f.Severity))
             .Should().Equal(provider == "PostgreSql" ? PostgresFindings : SqlServerFindings);
-        result.Caveats.Should().Contain(c => c.StartsWith("2 statement(s) were not recognized", StringComparison.Ordinal));
+        result.Caveats.Should().NotContain(c => c.Contains("not recognized"));
     }
 
     [Fact]
@@ -210,7 +213,7 @@ public sealed class MigrationEfCorpusTests
             "UPDATE shop.orders SET status = 'new' WHERE status IS NULL\n\nALTER TABLE shop.orders DROP COLUMN note;\n",
             DatabaseDialect.PostgreSql);
 
-        statements.Select(s => s.Kind).Should().Equal(Unknown, MigrationOperationKind.DropColumn);
+        statements.Select(s => s.Kind).Should().Equal(MigrationOperationKind.UpdateRows, MigrationOperationKind.DropColumn);
     }
 
     [Theory]
@@ -235,7 +238,7 @@ public sealed class MigrationEfCorpusTests
     {
         var script = "UPDATE t SET a = 'x\n\nDROP TABLE y' WHERE b IN (1,\n\nDROP);";
 
-        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Should().ContainSingle().Which.Kind.Should().Be(Unknown);
+        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Should().ContainSingle().Which.Kind.Should().Be(MigrationOperationKind.UpdateRows);
     }
 
     [Theory]

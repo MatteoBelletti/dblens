@@ -25,6 +25,10 @@ public enum MigrationOperationKind
     DropConstraint,
     ValidateConstraint,
     CreateSequence,
+    /// <summary>UPDATE of rows of a table: a data change, not a structure change.</summary>
+    UpdateRows,
+    /// <summary>DELETE of rows of a table (not TRUNCATE).</summary>
+    DeleteRows,
 }
 
 /// <summary>
@@ -58,5 +62,7 @@ public sealed record MigrationStatement(
     /// <summary>The type change converts with a USING expression: the new values are computed, so every row is rewritten.</summary>
     bool HasUsing = false,
     /// <summary>SQL Server restates nullability in ALTER COLUMN: true for NOT NULL, false for NULL, null when the script says nothing.</summary>
-    bool? NewNotNull = null
+    bool? NewNotNull = null,
+    /// <summary>An UPDATE or DELETE with a WHERE clause of its own. Without one it touches every row of the table.</summary>
+    bool HasWhere = false
 );

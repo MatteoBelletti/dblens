@@ -73,3 +73,36 @@ internal static class TypeChangeCases
             return new GroundTruthUnit(statement, sql, Label: $"{c.From}{(c.Nullable ? "" : " NOT NULL")} -> {c.To}{(c.NotNull is { } n ? (n ? " NOT NULL" : " NULL") : "")}{(c.Using.Length > 0 ? " USING" : "")}");
         })];
 }
+
+/// <summary>
+/// UPDATE and DELETE on a table that has rows to touch: with no WHERE the writes grow with the table, with a WHERE that matches
+/// few rows they do not, and with one that matches them all they do (which the script alone cannot tell). The last case empties
+/// the table, so it runs last.
+/// </summary>
+internal static class DataChangeCases
+{
+    public const int SmallRows = 500;
+    public const int LargeRows = 5_000;
+
+    public static readonly (string Statement, string Label)[] Cases =
+    [
+        ("UPDATE shop.{0} SET c = c + 1 WHERE id <= 10", "UPDATE WHERE id <= 10"),
+        ("UPDATE shop.{0} SET c = c + 1 WHERE id > 0", "UPDATE WHERE id > 0"),
+        ("UPDATE shop.{0} SET c = c + 1", "UPDATE"),
+        ("DELETE FROM shop.{0}", "DELETE"),
+    ];
+
+    public static string Setup(DatabaseDialect dialect, string source) =>
+        dialect == DatabaseDialect.PostgreSql
+            ? $"CREATE TABLE shop.dml_large (id int PRIMARY KEY, c int); INSERT INTO shop.dml_large SELECT g, g FROM generate_series(1, {LargeRows}) g;\n" +
+              $"CREATE TABLE shop.dml_small (id int PRIMARY KEY, c int); INSERT INTO shop.dml_small SELECT g, g FROM generate_series(1, {SmallRows}) g;"
+            : $"CREATE TABLE shop.dml_large (id int NOT NULL PRIMARY KEY, c int); INSERT INTO shop.dml_large SELECT g, g FROM {source};";
+
+    public static IReadOnlyList<GroundTruthUnit> Units(DatabaseDialect dialect) =>
+        [.. Cases.Select(c =>
+        {
+            var sql = string.Format(c.Statement, "dml_large");
+            var statement = DdlClassifier.Classify(sql, dialect).Single();
+            return new GroundTruthUnit(statement, sql, Label: c.Label, SmallSql: dialect == DatabaseDialect.PostgreSql ? sql.Replace("dml_large", "dml_small") : null);
+        })];
+}

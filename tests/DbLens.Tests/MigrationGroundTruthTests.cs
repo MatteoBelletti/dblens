@@ -42,7 +42,7 @@ public abstract class GroundTruthFixture : IAsyncLifetime
 
         var script = Script(Provider, "EfOperations");
         var statements = DdlClassifier.Classify(script, Dialect);
-        var units = MigrationGroundTruth.Units(script, statements, Dialect).Concat(TypeChangeCases.Units(Dialect)).ToList();
+        var units = MigrationGroundTruth.Units(script, statements, Dialect).Concat(TypeChangeCases.Units(Dialect)).Concat(DataChangeCases.Units(Dialect)).ToList();
         // The catalog is read just before each statement runs: the script changes it as it goes.
         Dictionary<int, IReadOnlyList<ColumnDetail>?> columns = [];
         var observed = await MeasureAsync(units, async (at, unit) => columns[at] = await ColumnsOfAsync(unit.Statement));
@@ -87,7 +87,7 @@ public sealed class PostgresGroundTruthFixture : GroundTruthFixture
             INSERT INTO shop.products (name, sku, price, stock, category_id) SELECT 'product ' || g, 'sku' || g, 9.5, 10, 1 + g % {RowCount / 10} FROM generate_series(1, {RowCount}) g;
             INSERT INTO shop.orders (user_id, total, status, created_at) SELECT 1 + g % {RowCount}, 10, 'paid', now() FROM generate_series(1, {RowCount}) g;
             INSERT INTO shop.order_items (order_id, product_id, quantity, unit_price) SELECT 1 + g % {RowCount}, 1 + g % {RowCount}, 1, 9.5 FROM generate_series(1, {RowCount}) g;
-            """ + TypeChangeCases.Setup(DatabaseDialect.PostgreSql, $"generate_series(1, {RowCount}) g"));
+            """ + TypeChangeCases.Setup(DatabaseDialect.PostgreSql, $"generate_series(1, {RowCount}) g") + DataChangeCases.Setup(DatabaseDialect.PostgreSql, ""));
         return true;
     }
 
@@ -129,7 +129,7 @@ public sealed class SqlServerGroundTruthFixture : GroundTruthFixture
                 INSERT INTO shop.products (name, sku, price, stock, category_id) SELECT 'product ' + CAST(g AS varchar(10)), 'sku' + CAST(g AS varchar(10)), 9.5, 10, 1 + g % (@n / 10) FROM #n;
                 INSERT INTO shop.orders (user_id, total, status, created_at) SELECT 1 + g % @n, 10, 'paid', SYSDATETIMEOFFSET() FROM #n;
                 INSERT INTO shop.order_items (order_id, product_id, quantity, unit_price) SELECT 1 + g % @n, 1 + g % @n, 1, 9.5 FROM #n;
-                """ + TypeChangeCases.Setup(DatabaseDialect.SqlServer, "#n"));
+                """ + TypeChangeCases.Setup(DatabaseDialect.SqlServer, "#n") + DataChangeCases.Setup(DatabaseDialect.SqlServer, "#n"));
         }
 
         return true;
@@ -207,7 +207,7 @@ public sealed class PostgresGroundTruthTests(PostgresGroundTruthFixture fixture)
 
     protected override string[] Expected =>
     [
-        "Unknown | declared False/ | observed False/RowExclusiveLock | yes",
+        "UpdateRows orders | declared False/ | observed False/RowExclusiveLock | yes",
         "DropConstraint FK_categories_categories_parent_id | declared False/ | observed False/AccessExclusiveLock | yes",
         "DropConstraint FK_products_categories_category_id | declared False/ | observed False/AccessExclusiveLock | yes",
         "DropIndex ix_products_sku | declared False/ | observed False/AccessExclusiveLock | yes",
@@ -220,7 +220,7 @@ public sealed class PostgresGroundTruthTests(PostgresGroundTruthFixture fixture)
         "RenameColumn phone | declared False/True | observed False/AccessExclusiveLock | yes",
         "CreateSequence order_numbers | declared False/ | observed False/none | yes",
         "AlterColumnType name | declared False/True | observed False/AccessExclusiveLock | yes",
-        "Unknown | declared False/ | observed False/RowExclusiveLock | yes",
+        "UpdateRows products | declared False/ | observed False/RowExclusiveLock | yes",
         "SetNotNull category_id | declared False/True | observed False/AccessExclusiveLock | yes",
         "SetColumnDefault category_id | declared False/ | observed False/AccessExclusiveLock | yes",
         "AddColumn description | declared False/ | observed False/AccessExclusiveLock | yes",
@@ -256,6 +256,10 @@ public sealed class PostgresGroundTruthTests(PostgresGroundTruthFixture fixture)
         "AlterColumnType timestamp(3) without time zone -> timestamp(6) | declared False/True | observed False/AccessExclusiveLock | yes",
         "AlterColumnType timestamp(6) without time zone -> timestamp(3) | declared True/True | observed True/AccessExclusiveLock | yes",
         "AlterColumnType timestamp(3) with time zone -> timestamptz(6) | declared False/True | observed False/AccessExclusiveLock | yes",
+        "UpdateRows UPDATE WHERE id <= 10 | declared False/ | observed False/RowExclusiveLock | yes",
+        "UpdateRows UPDATE WHERE id > 0 | declared False/ | observed True/RowExclusiveLock | no: rewrite declared no, observed yes",
+        "UpdateRows UPDATE | declared True/ | observed True/RowExclusiveLock | yes",
+        "DeleteRows DELETE | declared True/ | observed True/RowExclusiveLock | yes",
     ];
 }
 
@@ -269,11 +273,12 @@ public sealed class SqlServerGroundTruthTests(SqlServerGroundTruthFixture fixtur
         "DropIndex IX_orders_user_id: between constant and proportional",
         "DropConstraint PK_categories: between constant and proportional",
         "DropIndex IX_products_category_id: between constant and proportional",
+        "AddForeignKey FK_orders_users_shipped_by_id: not stable between two runs (7916, 7916)",
     ];
 
     protected override string[] Expected =>
     [
-        "Unknown | declared False/ | observed False/IX | yes",
+        "UpdateRows orders | declared False/ | observed False/IX | yes",
         "DropConstraint FK_categories_categories_parent_id | declared False/ | observed False/Sch-M | yes",
         "DropConstraint FK_products_categories_category_id | declared False/ | observed False/Sch-M | yes",
         "DropIndex ix_products_sku | declared False/ | observed /Sch-M | yes (rewrite not measured)",
@@ -290,7 +295,7 @@ public sealed class SqlServerGroundTruthTests(SqlServerGroundTruthFixture fixtur
         "SetNotNull name | declared False/True | observed False/Sch-M | yes",
         "DropIndex IX_products_category_id | declared False/ | observed /Sch-M | yes (rewrite not measured)",
         "DropConstraint @var2 | declared False/ | observed False/none | yes",
-        "Unknown | declared False/ | observed False/IX | yes",
+        "UpdateRows products | declared False/ | observed False/IX | yes",
         "SetNotNull category_id | declared False/True | observed False/Sch-M | yes",
         "SetColumnDefault category_id | declared False/ | observed False/Sch-M | yes",
         "CreateIndex IX_products_category_id | declared True/True | observed True/S+Sch-S | yes",
@@ -312,7 +317,7 @@ public sealed class SqlServerGroundTruthTests(SqlServerGroundTruthFixture fixtur
         "CreateIndex IX_orders_shipped_by_id | declared True/True | observed True/S+Sch-S | yes",
         "CreateIndex ix_orders_user_created | declared True/True | observed True/S+Sch-S | yes",
         "CreateIndex IX_product_categories_name | declared True/True | observed True/S+Sch-S | yes",
-        "AddForeignKey FK_orders_users_shipped_by_id | declared False/True | observed False/Sch-M | yes",
+        "AddForeignKey FK_orders_users_shipped_by_id | declared False/True | observed /Sch-M | yes (rewrite not measured)",
         "AddForeignKey FK_products_product_categories_category_id | declared False/True | observed False/Sch-M | yes",
         "AlterColumnType nvarchar(20) -> nvarchar(50) NULL | declared False/True | observed False/Sch-M | yes",
         "SetNotNull nvarchar(20) -> nvarchar(50) NOT NULL | declared True/True | observed True/Sch-M | yes",
@@ -325,6 +330,10 @@ public sealed class SqlServerGroundTruthTests(SqlServerGroundTruthFixture fixtur
         "AlterColumnType int NOT NULL -> int NULL | declared False/True | observed False/Sch-M | yes",
         "AlterColumnType int -> int NULL | declared False/True | observed False/Sch-M | yes",
         "AlterColumnType decimal(10, 2) -> decimal(12, 2) NULL | declared True/True | observed False/Sch-M | no: rewrite declared yes, observed no",
+        "UpdateRows UPDATE WHERE id <= 10 | declared False/ | observed False/IX | yes",
+        "UpdateRows UPDATE WHERE id > 0 | declared False/ | observed True/IX | no: rewrite declared no, observed yes",
+        "UpdateRows UPDATE | declared True/ | observed True/IX | yes",
+        "DeleteRows DELETE | declared True/ | observed True/IX | yes",
     ];
 }
 
