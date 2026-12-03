@@ -9,7 +9,11 @@ public sealed class User
     public string Email { get; set; } = "";
     public string FirstName { get; set; } = "";
     public string LastName { get; set; } = "";
+#if SHOP_STAGE3
+    public string? PhoneNumber { get; set; }
+#else
     public string? Phone { get; set; }
+#endif
 #if SHOP_STAGE1 || SHOP_STAGE2
     public DateOnly? DateOfBirth { get; set; }
 #endif
@@ -40,9 +44,15 @@ public sealed class Product
     public string Name { get; set; } = "";
     public string Sku { get; set; } = "";
     public decimal Price { get; set; }
+#if !SHOP_STAGE3
     public int Stock { get; set; }
     public long? CategoryId { get; set; }
     public Category? Category { get; set; }
+#else
+    public string Description { get; set; } = "";
+    public long CategoryId { get; set; }
+    public Category Category { get; set; } = null!;
+#endif
 }
 
 public sealed class Order
@@ -53,6 +63,11 @@ public sealed class Order
     public decimal Total { get; set; }
     public string Status { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
+#if SHOP_STAGE3
+    public string Currency { get; set; } = "EUR";
+    public long? ShippedById { get; set; }
+    public User? ShippedBy { get; set; }
+#endif
     public List<OrderItem> Items { get; } = [];
 }
 
@@ -63,8 +78,16 @@ public sealed class OrderItem
     public Order Order { get; set; } = null!;
     public long ProductId { get; set; }
     public Product Product { get; set; } = null!;
+#if SHOP_STAGE3
+    public long Quantity { get; set; }
+#else
     public int Quantity { get; set; }
+#endif
     public decimal UnitPrice { get; set; }
+#if SHOP_STAGE3
+    public decimal LineTotal { get; private set; }
+    public decimal DiscountedTotal { get; private set; }
+#endif
 }
 
 /// <summary>Table-per-hierarchy: one payments table with a kind discriminator.</summary>
@@ -108,6 +131,9 @@ public abstract class ShopContext(DbContextOptions options) : DbContext(options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("shop");
+#if SHOP_STAGE3
+        modelBuilder.HasSequence<int>("order_numbers");
+#endif
 
         modelBuilder.Entity<User>(b =>
         {
@@ -115,7 +141,11 @@ public abstract class ShopContext(DbContextOptions options) : DbContext(options)
             b.Property(u => u.Email).HasMaxLength(320);
             b.Property(u => u.FirstName).HasMaxLength(100);
             b.Property(u => u.LastName).HasMaxLength(100);
+#if SHOP_STAGE3
+            b.Property(u => u.PhoneNumber).HasMaxLength(30);
+#else
             b.Property(u => u.Phone).HasMaxLength(30);
+#endif
             b.HasIndex(u => u.Email).IsUnique();
             b.OwnsOne(u => u.HomeAddress, a =>
             {
@@ -126,18 +156,33 @@ public abstract class ShopContext(DbContextOptions options) : DbContext(options)
 
         modelBuilder.Entity<Category>(b =>
         {
+#if SHOP_STAGE3
+            b.ToTable("product_categories");
+            b.Property(c => c.Name).HasMaxLength(100);
+            b.HasIndex(c => c.Name).IsUnique();
+            b.Ignore(c => c.Parent);
+            b.Ignore(c => c.Children);
+#else
             b.ToTable("categories");
             b.Property(c => c.Name).HasMaxLength(100);
             b.HasOne(c => c.Parent).WithMany(c => c.Children).HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
+#endif
         });
 
         modelBuilder.Entity<Product>(b =>
         {
+#if SHOP_STAGE3
+            b.ToTable("products", t => t.HasCheckConstraint("ck_products_price", "price >= 0"));
+            b.Property(p => p.Name).HasMaxLength(400);
+#else
             b.ToTable("products");
             b.Property(p => p.Name).HasMaxLength(200);
+#endif
             b.Property(p => p.Sku).HasMaxLength(20).IsUnicode(false);
             b.Property(p => p.Price).HasPrecision(10, 2);
-#if !SHOP_STAGE1
+#if SHOP_STAGE3
+            b.HasIndex(p => p.Sku).HasDatabaseName("ix_products_sku").IsUnique();
+#elif !SHOP_STAGE1
             b.HasIndex(p => p.Sku).HasDatabaseName("ix_products_sku");
 #endif
         });
@@ -146,8 +191,16 @@ public abstract class ShopContext(DbContextOptions options) : DbContext(options)
         {
             b.ToTable("orders");
             b.Property(o => o.Total).HasPrecision(10, 2);
+#if SHOP_STAGE3
+            b.Property(o => o.Status).HasMaxLength(10);
+            b.Property(o => o.Currency).HasMaxLength(3).HasDefaultValue("EUR");
+            b.HasIndex(o => o.Total).HasDatabaseName("ix_orders_open").HasFilter("total > 0");
+            b.HasIndex(o => new { o.UserId, o.CreatedAt }).HasDatabaseName("ix_orders_user_created");
+            b.HasOne(o => o.ShippedBy).WithMany().HasForeignKey(o => o.ShippedById).OnDelete(DeleteBehavior.Restrict);
+#else
             b.Property(o => o.Status).HasMaxLength(20);
             b.HasIndex(o => o.Status).HasDatabaseName("ix_orders_status");
+#endif
             b.HasOne(o => o.User).WithMany(u => u.Orders).HasForeignKey(o => o.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -155,6 +208,11 @@ public abstract class ShopContext(DbContextOptions options) : DbContext(options)
         {
             b.ToTable("order_items");
             b.Property(i => i.UnitPrice).HasPrecision(10, 2);
+#if SHOP_STAGE3
+            b.Property(i => i.LineTotal).HasPrecision(12, 2).HasComputedColumnSql("quantity * unit_price", stored: true);
+            if (Database.IsSqlServer()) b.Property(i => i.DiscountedTotal).HasPrecision(12, 2).HasComputedColumnSql("unit_price * 0.9", stored: false);
+            else b.Ignore(i => i.DiscountedTotal);
+#endif
             b.HasOne(i => i.Order).WithMany(o => o.Items).HasForeignKey(i => i.OrderId);
             b.HasOne(i => i.Product).WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         });

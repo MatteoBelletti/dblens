@@ -7,6 +7,10 @@
 #
 # For each major and provider the fixture holds three migrations (Init and AddPayments, from the
 # ShopStage=1 and 2 models, then DropUserDateOfBirth), the final snapshot, and the SQL script of each.
+# A fourth, EfOperations (the ShopStage=3 model: renames, type changes, NOT NULL, checks, computed columns,
+# a data backfill...), is kept as its SQL script only (EfOperations.sql, the corpus of check_migration_safety): the
+# migrations the readers and the drift tests find stay three, and the sample never gets it, so its snapshot still
+# matches its model and the demo has no pending migration.
 # The EF Core 10 migrations are also copied into the sample, and its Init script into the demo
 # database (db/*/04-shop.sql), where the drift below that file's "-- Drift" line is kept.
 set -euo pipefail
@@ -54,14 +58,32 @@ for major in "${majors[@]}"; do
     out="$fixtures/ef$major/$provider"
     rm -rf "$out" && mkdir -p "$out"
     cp "$migrations"/*.cs "$out/"
+
     migrate script 0 Init --output "$out/Init.sql" > /dev/null
     migrate script Init AddPayments --output "$out/AddPayments.sql" > /dev/null
     migrate script AddPayments DropUserDateOfBirth --output "$out/DropUserDateOfBirth.sql" > /dev/null
+
+    # The sample's migrations stop at DropUserDateOfBirth: EfOperations is generated on a copy.
+    build -p:ShopStage=3
+    migrate add EfOperations --output-dir "Migrations/$provider" > /dev/null
+    operations="$(ls "$migrations"/*_EfOperations.cs)"
+    # A data change EF cannot infer: the hand-written part of a real migration.
+    python3 - "$operations" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8-sig").read()
+marker = "protected override void Up(MigrationBuilder migrationBuilder)\n        {\n"
+assert marker in text, "Up not found"
+text = text.replace(marker, marker + '            migrationBuilder.Sql("UPDATE shop.orders SET status = \'new\' WHERE status IS NULL");\n', 1)
+open(path, "w", encoding="utf-8").write(text)
+PY
+    build -p:ShopStage=3
+    migrate script DropUserDateOfBirth EfOperations --output "$out/EfOperations.sql" > /dev/null
     echo "ef$major $provider: $(ls "$out" | tr '\n' ' ')"
 
     if [[ $major == 10 ]]; then
       rm -rf "$sample/Migrations/$provider" && mkdir -p "$sample/Migrations/$provider"
-      cp "$migrations"/*.cs "$sample/Migrations/$provider/"
+      cp "$out"/*.cs "$sample/Migrations/$provider/"
       engine="$( [[ $provider == PostgreSql ]] && echo postgres || echo sqlserver )"
       { echo "-- The EF Core demo model (samples/DemoShop.EfCore) at its first migration, written by"
         echo "-- scripts/generate-ef-fixtures.sh, then drift for compare_ef_model to find. Edit only below \"-- Drift\"."

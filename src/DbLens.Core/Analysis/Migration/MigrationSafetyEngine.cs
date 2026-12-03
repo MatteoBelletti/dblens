@@ -112,6 +112,12 @@ public static class MigrationSafetyEngine
                     "lock for the whole operation.");
                 break;
 
+            case MigrationOperationKind.AddColumn when statement.IsStoredComputed:
+                yield return BuildRewriteFinding(statement, context, target, isLarge, dialect,
+                    "Adding a stored computed column evaluates its expression for every existing row, " +
+                    "which rewrites the table.");
+                break;
+
             case MigrationOperationKind.AddColumn when statement.HasVolatileDefault:
                 yield return BuildRewriteFinding(statement, context, target, isLarge, dialect,
                     "Adding a column whose DEFAULT is a function call evaluates that function for " +
