@@ -102,7 +102,7 @@ public abstract class TableDetailsTestsBase(IDatabaseFixture fixture)
         var result = await fixture.Inspector!.GetTableDetailsAsync(
             new TableDetailsRequest(["users"]));
 
-        result.Dialect.Should().Be(fixture.Inspector!.Dialect.ToString());
+        result.Dialect.Should().Be(fixture.DialectName);
         result.Database.Should().Be("dblens_demo");
         result.GeneratedAt.Should().NotBeNullOrWhiteSpace();
         result.Summary.Should().Contain("1 of 1");

@@ -120,7 +120,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         var result = await fixture.Inspector!.CheckCascadePathsAsync(
             new CheckCascadePathsRequest($"{fixture.UserSchema}.users"));
 
-        result.Dialect.Should().Be(fixture.Inspector!.Dialect.ToString());
+        result.Dialect.Should().Be(fixture.DialectName);
         result.Database.Should().Be("dblens_demo");
         result.GeneratedAt.Should().NotBeNullOrWhiteSpace();
     }

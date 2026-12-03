@@ -121,6 +121,19 @@ public sealed class PostgresExtensionSchemaTests(PostgresExtensionSchemaFixture 
         result.Summary.IndexesAnalyzed.Should().BeGreaterThan(0);
         result.Summary.IndexesNotMeasured.Should().Be(0);
     }
+
+    [SkippableFact]
+    [Trait("Category", "Integration")]
+    public async Task AnalyzeFragmentation_ALoginThatMayRunTheFunctionButNotEnterItsSchema_IsToldSo_NotGivenAnEmptyAnalysis()
+    {
+        Skip.If(!fixture.IsReachable, TestSkip.Reason);
+
+        // pg_monitor may execute pgstatindex, but the schema of the extension is closed to this login: nothing could be measured.
+        var result = await fixture.LimitedInspector!.AnalyzeFragmentationAsync(new AnalyzeFragmentationRequest(Schema: "public", MinPageCount: 0));
+
+        result.StatsAvailable.Should().BeFalse();
+        result.Caveats.Should().Contain(c => c.Contains("may not run pgstatindex"));
+    }
 }
 
 public sealed class PostgresExtensionSchemaFixture : IAsyncLifetime
@@ -138,22 +151,37 @@ public sealed class PostgresExtensionSchemaFixture : IAsyncLifetime
 
     public IDatabaseInspector? Inspector { get; private set; }
 
+    public IDatabaseInspector? LimitedInspector { get; private set; }
+
+    private bool _started;
+
     public async Task InitializeAsync()
     {
         if (!await PostgresAdmin.IsReachableAsync()) return;
 
-        // From here a failure is a broken fixture, not an unreachable database: it must fail, not skip.
-        await PostgresAdmin.DropAsync(Database);
+        // From here a failure is a broken fixture, not an unreachable database: it must fail, not skip, and it is cleaned up.
+        _started = true;
+        await DropAsync();
         await PostgresAdmin.RecreateAsync(Database);
         await PostgresAdmin.ExecuteAsync(PostgresAdmin.On(Database), SetupSql);
+        await PostgresAdmin.ExecuteAsync(PostgresAdmin.ConnectionString, "CREATE ROLE dblens_ext_limited LOGIN PASSWORD 'limited'; GRANT pg_monitor TO dblens_ext_limited");
 
-        Inspector = new PostgresInspector(
-            new Npgsql.NpgsqlConnectionStringBuilder(TestConnections.PostgreSql) { Database = Database }.ToString(), NullLogger<PostgresInspector>.Instance);
+        var reader = new Npgsql.NpgsqlConnectionStringBuilder(TestConnections.PostgreSql) { Database = Database };
+        Inspector = new PostgresInspector(reader.ToString(), NullLogger<PostgresInspector>.Instance);
+        LimitedInspector = new PostgresInspector(
+            new Npgsql.NpgsqlConnectionStringBuilder(reader.ToString()) { Username = "dblens_ext_limited", Password = "limited" }.ToString(), NullLogger<PostgresInspector>.Instance);
         IsReachable = true;
     }
 
     public async Task DisposeAsync()
     {
-        if (IsReachable) await PostgresAdmin.DropAsync(Database);
+        if (_started) await DropAsync();
+    }
+
+    // DROP DATABASE cannot share a statement batch with anything else.
+    private static async Task DropAsync()
+    {
+        await PostgresAdmin.DropAsync(Database);
+        await PostgresAdmin.ExecuteAsync(PostgresAdmin.ConnectionString, "DROP ROLE IF EXISTS dblens_ext_limited");
     }
 }

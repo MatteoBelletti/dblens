@@ -67,9 +67,17 @@ public sealed partial class PostgresInspector
 
             // Checked up front: with every index below the size threshold nothing would call the function, and
             // a login that may not run it would get an empty analysis that reads as an all-clear.
-            await using var allowed = Command(conn, "SELECT has_function_privilege(@signature, 'EXECUTE')");
-            allowed.Parameters.Add(new NpgsqlParameter("signature", NpgsqlDbType.Text) { Value = $"{SqlIdentifier.Quote(schema, Dialect)}.pgstatindex(regclass)" });
-            return await allowed.ExecuteScalarAsync(ct) is true ? null : PermissionDeniedText("permission denied for function pgstatindex");
+            // Finding the function by its schema needs USAGE on it: a login without it is refused here, with 42501.
+            try
+            {
+                await using var allowed = Command(conn, "SELECT has_function_privilege(@signature, 'EXECUTE')");
+                allowed.Parameters.Add(new NpgsqlParameter("signature", NpgsqlDbType.Text) { Value = $"{SqlIdentifier.Quote(schema, Dialect)}.pgstatindex(regclass)" });
+                return await allowed.ExecuteScalarAsync(ct) is true ? null : PermissionDeniedText("permission denied for function pgstatindex");
+            }
+            catch (PostgresException ex) when (FragmentationPermissionReason(ex) is { } denied)
+            {
+                return denied;
+            }
         }
 
         return "PostgreSQL does not expose index fragmentation natively; dblens reads it via the " +

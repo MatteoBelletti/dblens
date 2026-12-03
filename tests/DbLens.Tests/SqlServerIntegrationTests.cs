@@ -77,6 +77,8 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture) : Schema
 /// <summary>xUnit fixture for SQL Server integration tests.</summary>
 public sealed class SqlServerFixture : IAsyncLifetime, IDatabaseFixture
 {
+    public string DialectName => "SqlServer";
+
     private const string DefaultConnectionString =
         "Server=localhost,1434;Database=dblens_demo;User Id=dblens_reader;Password=ReaderPassword123!;TrustServerCertificate=true";
 

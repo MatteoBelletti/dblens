@@ -62,6 +62,8 @@ public sealed class PostgresIntegrationTests(PostgresFixture fixture) : SchemaOv
 /// <summary>xUnit fixture that opens a PostgreSQL connection and runs ANALYZE before tests.</summary>
 public sealed class PostgresFixture : IAsyncLifetime, IDatabaseFixture
 {
+    public string DialectName => "PostgreSql";
+
     private const string DefaultConnectionString =
         "Host=localhost;Port=5433;Database=dblens_demo;Username=dblens_reader;Password=readerpassword";
 

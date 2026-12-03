@@ -14,8 +14,8 @@ public sealed class CertifiedQueryTools(
     public sealed record CertifyResult(CertifiedQueryStore.Entry Certified, string StoredIn);
 
     [McpServerTool, Description(
-        "Saves a query the USER confirmed returns the right answer, to reuse it by name and cite it in receipts and the " +
-        "glossary. It is checked by the statement guard and planned, never executed; the same name for this database is " +
+        "Saves a query the USER confirmed returns the right answer, to reuse it by name, cite it in receipts when the server offers " +
+        "query_with_receipt, and list it in the glossary. It is checked by the statement guard and planned, never executed; the same name for this database is " +
         "replaced. IMPORTANT: call it only after the user has explicitly said the result is correct, never on your own " +
         "judgement.")]
     public async Task<CertifyResult> CertifyQuery(

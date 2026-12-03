@@ -154,7 +154,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         var result = await fixture.Inspector!.GetSchemaOverviewAsync(new SchemaOverviewRequest());
 
         result.Summary.Should().NotBeNullOrWhiteSpace();
-        result.Dialect.Should().Be(fixture.Inspector!.Dialect.ToString());
+        result.Dialect.Should().Be(fixture.DialectName);
         result.Database.Should().Be("dblens_demo");
         result.GeneratedAt.Should().NotBeNullOrWhiteSpace();
     }
