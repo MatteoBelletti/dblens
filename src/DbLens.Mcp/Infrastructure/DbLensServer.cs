@@ -19,7 +19,8 @@ public static class DbLensServer
         services.AddSingleton(new NamedConnections(configuration));
 
         // A tool the operator has not enabled is not listed: a model reads the description and the parameters of every tool in
-        // every session, and would only be refused when it called this one. The tool refuses the call as well.
+        // every session, and would only be refused when it called this one. The tool still refuses a call made without the
+        // setting (a host that builds it by hand), but through the server an unlisted tool is simply unknown.
         var policy = ServerPolicy.From(configuration);
         var tools = typeof(PingTool).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() is not null && (policy.AllowQueryResults || t != typeof(QueryWithReceiptTool)));

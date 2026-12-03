@@ -10,22 +10,16 @@ public sealed class ToolListingTests
         [.. (await mcp.Client.ListToolsAsync()).Select(t => t.Name).Order(StringComparer.Ordinal)];
 
     [Fact]
-    public async Task ByDefault_QueryWithReceiptIsNotListed_AndTheOtherSeventeenAre()
+    public async Task QueryWithReceipt_IsListedOnlyWhenTheOperatorEnablesQueryResults_AndNothingElseChanges()
     {
-        await using var mcp = await McpHarness.StartAsync(new Dictionary<string, string?>());
+        await using var byDefault = await McpHarness.StartAsync(new Dictionary<string, string?>());
+        await using var enabled = await McpHarness.StartAsync(new Dictionary<string, string?> { ["DbLens:AllowQueryResults"] = "true" });
 
-        var listed = await ListedAsync(mcp);
+        var off = await ListedAsync(byDefault);
+        var on = await ListedAsync(enabled);
 
-        listed.Should().NotContain("query_with_receipt");
-        listed.Should().HaveCount(17).And.Contain(["certify_query", "list_certified_queries", "ping", "explain_query"]);
-    }
-
-    [Fact]
-    public async Task WhenTheOperatorEnablesQueryResults_TheToolIsListed()
-    {
-        await using var mcp = await McpHarness.StartAsync(new Dictionary<string, string?> { ["DbLens:AllowQueryResults"] = "true" });
-
-        (await ListedAsync(mcp)).Should().HaveCount(18).And.Contain("query_with_receipt");
+        off.Should().NotContain("query_with_receipt").And.Contain(["certify_query", "list_certified_queries", "ping", "explain_query"]);
+        on.Should().Equal([.. off.Append("query_with_receipt").Order(StringComparer.Ordinal)]);
     }
 
     [SkippableFact]

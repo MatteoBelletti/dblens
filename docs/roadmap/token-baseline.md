@@ -1,6 +1,6 @@
 # Token baseline
 
-What a model reads from dblens, in bytes: `tools/list` and the answer of each tool on the demo. The block between the markers is written by `TokenBaselineMeasure` (`dotnet test --filter Category=Measure`; left out of CI): the demo PostgreSQL is the one configured database (with the demo fallback on, both dialects count as configured and a call must name its dialect), and `DbLens:AllowQueryResults` is on so that all 18 tools are listed. Tokens are bytes / 4, an estimate. Everything outside the markers is written by hand.
+What a model reads from dblens, in bytes: `tools/list` and the answer of each tool on the demo. The block between the markers is written by `TokenBaselineMeasure` (`DBLENS_MEASURE=1 dotnet test --filter Category=Measure`; left out of CI): the demo PostgreSQL is the one configured database (with the demo fallback on, both dialects count as configured and a call must name its dialect), and `DbLens:AllowQueryResults` is on so that all 18 tools are listed. Tokens are bytes / 4, an estimate. Everything outside the markers is written by hand.
 
 <!-- measure:start -->
 No answer carries `structuredContent`: the JSON travels once, as text.
@@ -58,13 +58,12 @@ Total 28464 bytes, about 7116 tokens, every session.
 
 ## Line coverage per assembly (baseline of 3 December 2026)
 
-`dotnet test --collect:"XPlat Code Coverage"` on `50c1d23`, both demo databases up, 1409 tests. The simplification must not lower any line: a lower figure is read as a case lost. `dblens-docs` is the assembly of `DbLens.Docs.Cli`.
+`dotnet test --collect:"XPlat Code Coverage"` on `50c1d23`, both demo databases up, 1409 tests. The simplification must not lower any line: a lower figure is read as a case lost. `dblens-docs` is the assembly of `DbLens.Docs.Cli`; `DbLens.Docs.Mcp` (96 lines, all covered) has since been folded into it.
 
 | Assembly | Lines | Covered | Coverage |
 |---|---:|---:|---:|
 | `DbLens.Core` | 8167 | 7411 | 90.74% |
 | `DbLens.Docs` | 3906 | 3547 | 90.81% |
-| `DbLens.Docs.Mcp` | 96 | 96 | 100.00% |
 | `DbLens.EfCore` | 524 | 495 | 94.47% |
 | `DbLens.Mcp` | 457 | 407 | 89.06% |
 | `DbLens.Postgres` | 290 | 251 | 86.55% |

@@ -6,9 +6,9 @@ using ModelContextProtocol.Protocol;
 namespace DbLens.Tests;
 
 /// <summary>
-/// What a model reads: <c>tools/list</c> and the answer of each tool on the demo, in bytes. Not a check of behaviour: it writes
-/// <c>docs/roadmap/token-baseline.md</c> and is left out of CI (<c>Category!=Measure</c>). Run it with
-/// <c>dotnet test --filter Category=Measure</c>; tokens are bytes / 4, an estimate.
+/// What a model reads: <c>tools/list</c> and the answer of each tool on the demo, in bytes. Not a check of behaviour: it rewrites
+/// <c>docs/roadmap/token-baseline.md</c>, so it runs only when <c>DBLENS_MEASURE=1</c> is set
+/// (<c>DBLENS_MEASURE=1 dotnet test --filter Category=Measure</c>), and CI leaves it out (<c>Category!=Measure</c>). Tokens are bytes / 4, an estimate.
 /// </summary>
 public sealed class TokenBaselineMeasure
 {
@@ -58,6 +58,7 @@ public sealed class TokenBaselineMeasure
     [Trait("Category", "Measure")]
     public async Task WriteTheBaseline()
     {
+        Skip.If(Environment.GetEnvironmentVariable("DBLENS_MEASURE") != "1", "Set DBLENS_MEASURE=1 to measure and rewrite docs/roadmap/token-baseline.md.");
         Skip.If(!await TestConnections.IsReachableAsync(Core.Models.DatabaseDialect.PostgreSql), TestSkip.Reason);
         var root = Root();
         var settings = new Dictionary<string, string?>

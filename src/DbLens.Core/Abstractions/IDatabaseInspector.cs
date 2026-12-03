@@ -16,8 +16,8 @@ using DbLens.Core.Models;
 namespace DbLens.Core.Abstractions;
 
 /// <summary>
-/// What dblens can ask of a database. One implementation per dialect, registered as a keyed
-/// service under its <see cref="DatabaseDialect"/>. Each tool's rules are listed in docs/tools.md.
+/// What dblens can ask of a database. One implementation per dialect, built per call by
+/// <c>IDatabaseInspectorFactory</c> for the <see cref="DatabaseDialect"/> a call reaches. Each tool's rules are listed in docs/tools.md.
 /// </summary>
 public interface IDatabaseInspector
 {
