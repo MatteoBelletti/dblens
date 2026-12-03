@@ -57,6 +57,15 @@ public static class MigrationSafetyEngine
                 $"{unrecognized} statement(s) were not recognized and no lock behaviour was inferred " +
                 "for them. Review those statements manually — unrecognized does not mean safe.");
 
+        var lockingRules = new[] { MigrationRuleIds.TableRewrite, MigrationRuleIds.BlockingLock, MigrationRuleIds.IndexNotConcurrent, MigrationRuleIds.UnvalidatedConstraint };
+        if (statements.Count > 1
+            && findings.Any(f => lockingRules.Contains(f.RuleId) && f.Severity <= Severity.High)
+            && DdlClassifier.OpensTransaction(request.Ddl, dialect))
+            caveats.Add(
+                "The script opens a transaction, so a lock one statement takes is held until the script commits: writers wait on a table " +
+                "from its first blocking statement to the end of the script, not for the time of that one statement. " +
+                "Split the migration so that the statements that rewrite or lock a large table run in a transaction of their own.");
+
         var unresolvedTables = statements
             .Where(s => s.Table is not null && ResolveContext(s, tables, request.DefaultSchema) is null)
             .Select(s => s.Table!)
