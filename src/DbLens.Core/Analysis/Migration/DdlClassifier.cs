@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using DbLens.Core.Models;
 
@@ -40,6 +41,14 @@ public static class DdlClassifier
     private static readonly Regex TruncateRx =
         new($@"^\s*TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?{QualifiedName}", Opts);
 
+    private static readonly Regex CreateSequenceRx =
+        new($@"^\s*CREATE\s+SEQUENCE\s+(?:IF\s+NOT\s+EXISTS\s+)?{QualifiedName}", Opts);
+
+    // SQL Server renames through a stored procedure: EF writes sp_rename N'[schema].[table]', N'new' for a table
+    // (EF 8 names no type, later majors add 'OBJECT') and N'[schema].[table].[column]', N'new', N'COLUMN' for a column.
+    private static readonly Regex SpRenameRx =
+        new(@"^\s*EXEC(?:UTE)?\s+(?:\[?sys\]?\s*\.\s*)?sp_rename\s+N?'(?<old>[^']*)'\s*,\s*N?'[^']*'(?:\s*,\s*N?'(?<type>[^']*)')?\s*;?\s*$", Opts);
+
     private static readonly Regex DropSchemaRx =
         new($@"^\s*DROP\s+(?:SCHEMA|DATABASE)\s+(?:IF\s+EXISTS\s+)?(?<name>{Ident})", Opts);
 
@@ -70,6 +79,16 @@ public static class DdlClassifier
     private static readonly Regex EfDropDefaultRx =
         new($@"^\s*IF\s+@(?<var>\w+)\s+IS\s+NOT\s+NULL\s+EXEC\s*\(\s*N?'(?<alter>ALTER\s+TABLE\s+{QualifiedName}\s+DROP\s+CONSTRAINT\s+)" +
             @"\[?'\s*\+\s*@\k<var>\s*\+\s*'\]?;?'\s*\)\s*;?\s*$", Opts);
+
+    // EF writes migrationBuilder.Sql(...) as it was given, and a text without its own semicolon runs into the next operation,
+    // which it is separated from by a blank line. Cut there so the operation behind it is classified too. Only a line that
+    // starts an operation of its own is a cut: a blank line before DROP COLUMN or ALTER COLUMN is the author's, inside an ALTER TABLE.
+    private static readonly Regex RunTogetherRx =
+        new(@"\r?\n[ \t]*\r?\n(?=[ \t]*(?:CREATE|TRUNCATE|UPDATE|DELETE|INSERT)\b" +
+            @"|[ \t]*ALTER\s+(?:TABLE|SEQUENCE|INDEX|VIEW|MATERIALIZED|FUNCTION|PROCEDURE|SCHEMA|TYPE|EXTENSION|DOMAIN|TRIGGER|DATABASE|ROLE|USER|POLICY)\b" +
+            @"|[ \t]*DROP\s+(?:TABLE|SEQUENCE|INDEX|VIEW|MATERIALIZED|FUNCTION|PROCEDURE|SCHEMA|TYPE|EXTENSION|DOMAIN|TRIGGER|DATABASE|ROLE|USER|POLICY)\b)", Opts);
+
+    private static readonly Regex SpRenameNameRx = new(Ident, Opts);
 
     // ── T-SQL scripts: GO ends a batch, and statements need no separator ──────
 
@@ -115,6 +134,18 @@ public static class DdlClassifier
     private static readonly Regex SqlServerAlterColumnRx =
         new($@"^\s*ALTER\s+COLUMN\s+(?<column>{Ident})\s+(?<type>[A-Za-z]\w*(?:\s*\([^)]*\))?)\s*(?<rest>.*)$", Opts);
 
+    // SQL Server's default is a constraint added FOR a column: ADD DEFAULT 0 FOR c, or ADD CONSTRAINT df DEFAULT 0 FOR c.
+    private static readonly Regex AddDefaultForRx =
+        new($@"^\s*ADD\s+(?:CONSTRAINT\s+{Ident}\s+)?DEFAULT\s+.*?\s+FOR\s+(?<column>{Ident})\s*(?:WITH\s+VALUES\s*)?$", Opts);
+
+    // A column computed from others and kept on disk: PostgreSQL's STORED, SQL Server's PERSISTED. Adding one
+    // computes every row. A virtual column (SQL Server AS <expr>) costs nothing.
+    private static readonly Regex StoredComputedRx =
+        new(@"\bGENERATED\s+ALWAYS\s+AS\s*\(.*\)\s*STORED\b|^\s*AS\b.*\bPERSISTED\b", Opts);
+
+    private static readonly Regex ComputedRx =
+        new(@"\bGENERATED\s+ALWAYS\s+AS\s*\(|^\s*AS\b", Opts);
+
     private static readonly Regex AddConstraintRx =
         new($@"^\s*(?:WITH\s+(?<check>NOCHECK|CHECK)\s+)?ADD\s+(?:CONSTRAINT\s+(?<name>{Ident})\s+)?(?<rest>.*)$", Opts);
 
@@ -144,9 +175,13 @@ public static class DdlClassifier
     private static readonly Regex NotNullRx =
         new(@"\bNOT\s+NULL\b", Opts);
 
-    /// <summary>A default containing a call is evaluated per row and forces a table rewrite.</summary>
+    /// <summary>
+    /// A default containing a call is evaluated per row and forces a table rewrite. EF writes the constant of a
+    /// SQL Server numeric or bit column as CAST(0 AS bigint): a conversion of a literal is still a constant.
+    /// </summary>
     private static readonly Regex VolatileDefaultRx =
-        new(@"\bDEFAULT\s+(?!NULL\b)(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|NEXT\s+VALUE\s+FOR\b)", Opts);
+        new(@"\bDEFAULT\s+(?!NULL\b)(?!CAST\s*\(\s*(?:N?'[^']*'|[-+]?\d[\d.]*)\s+AS\b)" +
+            @"(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|NEXT\s+VALUE\s+FOR\b)", Opts);
 
     public static IReadOnlyList<MigrationStatement> Classify(string ddl, DatabaseDialect dialect)
     {
@@ -170,7 +205,8 @@ public static class DdlClassifier
 
     private static IEnumerable<string> Statements(string ddl, DatabaseDialect dialect)
     {
-        if (dialect != DatabaseDialect.SqlServer) return SqlText.SplitStatements(ddl, dialect);
+        if (dialect != DatabaseDialect.SqlServer)
+            return SqlText.SplitStatements(ddl, dialect).SelectMany(s => SplitRunTogether(s, dialect));
 
         return BatchSeparatorRx.Split(SqlText.StripComments(ddl, dialect))
             .Where(batch => batch.Trim().Length > 0)
@@ -181,6 +217,43 @@ public static class DdlClassifier
                     .Select(s => s.Trim())
                     .Where(s => s.Length > 0));
     }
+
+    private static IEnumerable<string> SplitRunTogether(string statement, DatabaseDialect dialect)
+    {
+        List<string> parts = [];
+        var current = new StringBuilder();
+        var depth = 0;
+
+        foreach (var segment in SqlText.Segments(statement, dialect))
+        {
+            if (segment.Kind != SqlSegmentKind.Code)
+            {
+                current.Append(segment.Kind == SqlSegmentKind.Comment ? " " : segment.Source);
+                continue;
+            }
+
+            var text = segment.Text;
+            var from = 0;
+            foreach (Match cut in RunTogetherRx.Matches(text))
+            {
+                if (depth + Depth(text[from..cut.Index]) != 0) continue;
+
+                current.Append(text, from, cut.Index - from);
+                parts.Add(current.ToString().Trim());
+                current.Clear();
+                depth = 0;
+                from = cut.Index + cut.Length;
+            }
+
+            depth += Depth(text[from..]);
+            current.Append(text, from, text.Length - from);
+        }
+
+        parts.Add(current.ToString().Trim());
+        return parts.Where(p => p.Length > 0);
+    }
+
+    private static int Depth(string code) => code.Count(c => c == '(') - code.Count(c => c == ')');
 
     /// <summary>
     /// One statement per object changed: an ALTER TABLE with several actions and a DROP TABLE with
@@ -254,6 +327,15 @@ public static class DdlClassifier
             return Build(sql, MigrationOperationKind.TruncateTable, schema, table, table, false);
         }
 
+        if (CreateSequenceRx.Match(sql) is { Success: true } cs)
+        {
+            var (schema, sequence) = Qualified(cs);
+            return Build(sql, MigrationOperationKind.CreateSequence, schema, null, sequence, false);
+        }
+
+        if (SpRenameRx.Match(sql) is { Success: true } sr && ClassifySpRename(sql, sr) is { } renamed)
+            return renamed;
+
         if (DropSchemaRx.Match(sql) is { Success: true } ds)
             return Build(sql, MigrationOperationKind.DropSchema, null, null, Clean(ds.Groups["name"].Value), false);
 
@@ -264,6 +346,23 @@ public static class DdlClassifier
         }
 
         return Build(sql, MigrationOperationKind.Unknown, null, null, null, false);
+    }
+
+    // Only a table (no type, or OBJECT) and a column are read; sp_rename also renames indexes and constraints, which stay Unknown.
+    private static MigrationStatement? ClassifySpRename(string sql, Match rename)
+    {
+        List<string> parts = [.. SpRenameNameRx.Matches(rename.Groups["old"].Value).Select(m => Clean(m.Value)!)];
+        var type = rename.Groups["type"].Value;
+
+        if (type.Equals("COLUMN", StringComparison.OrdinalIgnoreCase) && parts.Count is 2 or 3)
+            return Build(sql, MigrationOperationKind.RenameColumn,
+                parts.Count == 3 ? parts[0] : null, parts[^2], parts[^1], false);
+
+        if ((type.Length == 0 || type.Equals("OBJECT", StringComparison.OrdinalIgnoreCase)) && parts.Count is 1 or 2)
+            return Build(sql, MigrationOperationKind.RenameTable,
+                parts.Count == 2 ? parts[0] : null, parts[^1], parts[^1], false);
+
+        return null;
     }
 
     private static MigrationStatement ClassifyAlterTable(
@@ -315,6 +414,10 @@ public static class DdlClassifier
             return Build(sql, kind, schema, table, Clean(ssac.Groups["column"].Value), false);
         }
 
+        if (AddDefaultForRx.Match(rest) is { Success: true } adf)
+            return Build(sql, MigrationOperationKind.SetColumnDefault, schema, table,
+                Clean(adf.Groups["column"].Value), false);
+
         if (AddConstraintRx.Match(rest) is { Success: true } ac)
         {
             var body = ac.Groups["rest"].Value;
@@ -334,10 +437,12 @@ public static class DdlClassifier
             if (body.StartsWith("UNIQUE", StringComparison.OrdinalIgnoreCase))
                 return Build(sql, MigrationOperationKind.AddUniqueConstraint, schema, table, name, OnlineRx.IsMatch(rest));
 
-            // Not a constraint: an ADD COLUMN, possibly without the optional COLUMN keyword.
-            if (AddColumnRx.Match(rest) is { Success: true } addCol)
+            // Not a constraint: an ADD COLUMN, possibly without the optional COLUMN keyword. A named constraint of a
+            // kind not read above (EXCLUDE...) is no column.
+            if (!ac.Groups["name"].Success && AddColumnRx.Match(rest) is { Success: true } addCol)
             {
                 var colRest = addCol.Groups["rest"].Value;
+                var computed = ComputedRx.IsMatch(colRest);
                 return new MigrationStatement(
                     RawSql: sql,
                     Kind: MigrationOperationKind.AddColumn,
@@ -347,8 +452,9 @@ public static class DdlClassifier
                     IsConcurrent: false,
                     IsNotValid: false,
                     HasDefault: DefaultRx.IsMatch(colRest),
-                    IsNotNull: NotNullRx.IsMatch(colRest),
-                    HasVolatileDefault: VolatileDefaultRx.IsMatch(colRest));
+                    IsNotNull: !computed && NotNullRx.IsMatch(colRest),
+                    HasVolatileDefault: VolatileDefaultRx.IsMatch(colRest),
+                    IsStoredComputed: StoredComputedRx.IsMatch(colRest));
             }
         }
 

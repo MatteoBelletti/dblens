@@ -175,3 +175,12 @@ What a model reads and what the tests carry, without a change of what dblens doe
 | Integration tests per engine | What is the same on both engines is written once in `<Feature>TestsBase` (schema overview, table details, cascade, fragmentation, GDPR, index analysis); the derived classes keep the cases that need an engine (a type name, a scan mode, the cascade rule of SQL Server). 563 lines fewer, the same 1,406 tests, line coverage not lower. |
 | `DbLens.Docs.Mcp` | Folded into `DbLens.Docs.Cli` (`Mcp/`): one project less, same namespace. |
 | `pgstattuple` outside the `search_path` | `pgstatindex` is called by the schema of its extension; a login that cannot enter that schema gets the permission answer. |
+
+## EF corpus for `check_migration_safety`
+
+| Point | Decision |
+|---|---|
+| Reference for the classifier | The script of the ShopStage=3 migration, from the real `dotnet ef` of EF Core 8, 9 and 10 on both providers, is what `DdlClassifier` must recognize: a form EF writes that comes back `Unknown` is a gap to close, and one asserted `Unknown` in `MigrationEfCorpusTests` is kept on purpose, with its reason. [D] |
+| Not in the sample | Stage 3 is a fixture only (its migration and script, no snapshot): copied into `samples/DemoShop.EfCore` it would leave the sample's snapshot behind its model, and `compare_ef_model` on the demo would see a pending migration. The existing fixtures and the demo's `04-shop.sql` are unchanged. |
+| Data changes | `UPDATE` and the other DML stay `Unknown`: the caveat that says "not recognized, not safe" is what a reviewer should read about a backfill, and a rule for it (an `UPDATE` on a large table) is a decision of its own. |
+| `ALTER COLUMN` on SQL Server | Still read as `SET NOT NULL` when it ends with `NOT NULL`: the old type is in the catalog, not in the script, so a widening, a narrowing and `int` to `bigint` look alike. Comparing them is a change of `MigrationTableContext`, not of the classifier. |

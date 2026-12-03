@@ -24,6 +24,9 @@
     <!-- ShopStage=1 and 2 build the models of the first two migrations, so the fixtures hold three. -->
     <DefineConstants Condition="'$(ShopStage)' == '1'">$(DefineConstants);SHOP_STAGE1</DefineConstants>
     <DefineConstants Condition="'$(ShopStage)' == '2'">$(DefineConstants);SHOP_STAGE2</DefineConstants>
+    <!-- ShopStage=3 is the final model plus the operations EF scaffolds most (renames, type changes, NOT NULL, checks, computed
+         columns...): its migration is generated for the fixtures only, and never copied into the sample. -->
+    <DefineConstants Condition="'$(ShopStage)' == '3'">$(DefineConstants);SHOP_STAGE3</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

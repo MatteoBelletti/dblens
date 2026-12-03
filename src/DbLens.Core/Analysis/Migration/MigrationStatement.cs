@@ -24,6 +24,7 @@ public enum MigrationOperationKind
     AddUniqueConstraint,
     DropConstraint,
     ValidateConstraint,
+    CreateSequence,
 }
 
 /// <summary>
@@ -46,5 +47,7 @@ public sealed record MigrationStatement(
     /// <summary>The added column is declared NOT NULL.</summary>
     bool IsNotNull,
     /// <summary>The DEFAULT expression is non-constant (function call), which forces a rewrite.</summary>
-    bool HasVolatileDefault
+    bool HasVolatileDefault,
+    /// <summary>The added column is computed from others and stored (PostgreSQL STORED, SQL Server PERSISTED): every row is computed.</summary>
+    bool IsStoredComputed = false
 );
