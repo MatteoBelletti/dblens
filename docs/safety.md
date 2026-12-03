@@ -329,3 +329,14 @@ contributes table and column names only.
 
 Every tool description also says explicitly what the response does **not** contain, so the model does
 not fill the gap by guessing.
+
+## Tests that run migration scripts
+
+`MigrationGroundTruthTests` (a test project, never the server) executes the statements of the EF corpus, one at a time, to measure
+what PostgreSQL and SQL Server really do with them: the lock mode they take and whether they rewrite or write in proportion to the rows.
+It does so on scratch databases (`dblens_gt`, `dblens_gt_small`, `dblens_gt_large`) that the fixture creates and drops with the admin login of
+the test fixtures (`DBLENS_TEST_*_ADMIN_CONNECTION`), the one the EF fixtures already use for setup, and never on a database a person points
+dblens at. Each statement runs in a transaction that is rolled back, and then for real on the scratch database, so the next one finds the
+tables as the script leaves them. This is a test of dblens's claims and no path of the tools: `check_migration_safety` reads the script as text
+and never executes it. Results: [ground-truth.md](roadmap/ground-truth.md).
+
