@@ -9,9 +9,7 @@ public abstract class FragmentationTestsBase(IDatabaseFixture fixture)
 {
     private bool ShouldSkip => !fixture.IsReachable;
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_DemoDatabaseIndexesAreTooSmallToReport()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -26,9 +24,7 @@ public abstract class FragmentationTestsBase(IDatabaseFixture fixture)
         result.Caveats.Should().Contain(c => c.Contains("skipped"));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_SummaryContainsAllRuleKeys()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -43,9 +39,7 @@ public abstract class FragmentationTestsBase(IDatabaseFixture fixture)
             result.Summary.BySeverity.Should().ContainKey(severity.ToString());
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_UnknownSchema_ReturnsEmptyResult()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -57,9 +51,7 @@ public abstract class FragmentationTestsBase(IDatabaseFixture fixture)
         result.Summary.TotalFindings.Should().Be(0);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_DisclaimerIsAlwaysPresent()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -84,9 +76,7 @@ public abstract class FragmentationTestsBase(IDatabaseFixture fixture)
         result.Caveats.Should().Contain(c => c.Contains("over the time budget"));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_MinPageCountZero_ReadsIndexesFromCatalog()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);

@@ -18,13 +18,7 @@ public sealed class SqlServerCascadeTests(SqlServerFixture fixture) : CascadeTes
 
     private bool ShouldSkip => !_fixture.IsReachable;
 
-
-
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SelfReference_IsNoActionOnSqlServer()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -38,12 +32,4 @@ public sealed class SqlServerCascadeTests(SqlServerFixture fixture) : CascadeTes
         result.Findings.Should().Contain(f =>
             f.RuleId == CascadeRuleIds.BreaksWithRestrict && f.Table.EndsWith(".categories"));
     }
-
-
-
-
-
-
-
-
 }

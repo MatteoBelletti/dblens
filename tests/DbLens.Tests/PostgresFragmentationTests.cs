@@ -20,10 +20,7 @@ public sealed class PostgresFragmentationTests(PostgresFixture fixture) : Fragme
 
     private bool ShouldSkip => !_fixture.IsReachable;
 
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_PgStatTupleInstalled_StatsAreAvailable()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -35,13 +32,7 @@ public sealed class PostgresFragmentationTests(PostgresFixture fixture) : Fragme
             "db/postgres/01-schema.sql creates the pgstattuple extension");
     }
 
-
-
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_SourceDescriptionMentionsBtreeLimitation()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -52,11 +43,7 @@ public sealed class PostgresFragmentationTests(PostgresFixture fixture) : Fragme
         result.Caveats.Should().Contain(c => c.Contains("btree"));
     }
 
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_IncludePageDensity_PopulatesDensityWithoutError()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -68,7 +55,6 @@ public sealed class PostgresFragmentationTests(PostgresFixture fixture) : Fragme
         result.StatsAvailable.Should().BeTrue();
         result.Caveats.Should().NotContain(c => c.Contains("Page density was not collected"));
     }
-
 
     [SkippableFact]
     [Trait("Category", "Integration")]

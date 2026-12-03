@@ -9,17 +9,23 @@ public sealed class ToolListingTests
     private static async Task<string[]> ListedAsync(McpHarness mcp) =>
         [.. (await mcp.Client.ListToolsAsync()).Select(t => t.Name).Order(StringComparer.Ordinal)];
 
+    private static string[] Snapshot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "dblens.slnx"))) directory = directory.Parent;
+        using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(directory!.FullName, "tests", "DbLens.Tests", "Fixtures", "tool-surface.json")));
+        return [.. document.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)];
+    }
+
+    // The snapshot test builds its own server from the whole assembly, so this one ties what a client is served to it.
     [Fact]
-    public async Task QueryWithReceipt_IsListedOnlyWhenTheOperatorEnablesQueryResults_AndNothingElseChanges()
+    public async Task TheListedTools_AreTheContract_QueryWithReceiptAloneWaitsForTheOperator()
     {
         await using var byDefault = await McpHarness.StartAsync(new Dictionary<string, string?>());
         await using var enabled = await McpHarness.StartAsync(new Dictionary<string, string?> { ["DbLens:AllowQueryResults"] = "true" });
 
-        var off = await ListedAsync(byDefault);
-        var on = await ListedAsync(enabled);
-
-        off.Should().NotContain("query_with_receipt").And.Contain(["certify_query", "list_certified_queries", "ping", "explain_query"]);
-        on.Should().Equal([.. off.Append("query_with_receipt").Order(StringComparer.Ordinal)]);
+        (await ListedAsync(enabled)).Should().Equal(Snapshot());
+        (await ListedAsync(byDefault)).Should().Equal(Snapshot().Where(name => name != "query_with_receipt"));
     }
 
     [SkippableFact]

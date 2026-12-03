@@ -20,11 +20,7 @@ public sealed class PostgresIntegrationTests(PostgresFixture fixture) : SchemaOv
     // xUnit v2 has no dynamic skip API; tests simply return early and pass without assertions.
     private bool ShouldSkip => !_fixture.IsReachable;
 
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_ExcludesSystemSchemas_ByDefault()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -35,10 +31,7 @@ public sealed class PostgresIntegrationTests(PostgresFixture fixture) : SchemaOv
             s.Name.StartsWith("pg_") || s.Name == "information_schema");
     }
 
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_IncludeSystemSchemas_ContainsPgCatalog()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -48,14 +41,6 @@ public sealed class PostgresIntegrationTests(PostgresFixture fixture) : SchemaOv
 
         result.Schemas.Should().Contain(s => s.Name == "pg_catalog" || s.Name.StartsWith("pg_"));
     }
-
-
-
-
-
-
-
-
 
 }
 

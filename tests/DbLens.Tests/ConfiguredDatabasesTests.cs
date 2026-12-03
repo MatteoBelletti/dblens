@@ -67,7 +67,7 @@ public sealed class ConfiguredDatabasesTests
             .AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance)
             .AddSingleton(new ServerPolicy(false, false, false))
             .AddSingleton<IDatabaseInspectorFactory, DatabaseInspectorFactory>()
-            .AddConfiguredDatabases(Config())
+            .AddSingleton(new ConfiguredDatabases(Config()))
             .BuildServiceProvider();
         var tool = new GetSchemaTool(services, services.GetRequiredService<IDatabaseInspectorFactory>());
 

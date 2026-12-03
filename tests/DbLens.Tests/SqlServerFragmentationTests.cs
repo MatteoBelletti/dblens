@@ -17,10 +17,7 @@ public sealed class SqlServerFragmentationTests(SqlServerFixture fixture) : Frag
 
     private bool ShouldSkip => !_fixture.IsReachable;
 
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_SaLogin_StatsAreAvailable()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -32,13 +29,7 @@ public sealed class SqlServerFragmentationTests(SqlServerFixture fixture) : Frag
             "the demo sa login can read sys.dm_db_index_physical_stats");
     }
 
-
-
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_LimitedModeIsReportedInCaveats()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -49,10 +40,7 @@ public sealed class SqlServerFragmentationTests(SqlServerFixture fixture) : Frag
         result.Caveats.Should().Contain(c => c.Contains("LIMITED"));
     }
 
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeFragmentation_IncludePageDensity_SwitchesToSampledMode()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -64,6 +52,4 @@ public sealed class SqlServerFragmentationTests(SqlServerFixture fixture) : Frag
         result.StatsAvailable.Should().BeTrue();
         result.Caveats.Should().Contain(c => c.Contains("SAMPLED"));
     }
-
-
 }

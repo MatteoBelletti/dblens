@@ -8,9 +8,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
 {
     private bool ShouldSkip => !fixture.IsReachable;
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_DefaultRequest_ReturnsAtLeastEightTables()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -21,9 +19,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         userSchema.TableCount.Should().BeGreaterThanOrEqualTo(8);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_UsersTable_HasApproximateRowCountInExpectedRange()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -39,9 +35,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         users.ApproximateRowCount.Should().BeInRange(15, 25);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_CategoriesTable_HasOneOutgoingForeignKey()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -56,9 +50,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         categories.OutgoingForeignKeys.Should().Be(1);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_AllPopulatedTables_HavePositiveTotalSizeBytes()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -72,9 +64,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         tables.Should().OnlyContain(o => o.TotalSizeBytes > 0);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_NamePatternFilter_ReturnsOnlyMatchingObjects()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -87,9 +77,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         names.Should().OnlyContain(n => n.StartsWith("order"));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_NamePatternOrder_ReturnsTwoResults()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -100,9 +88,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         result.Schemas.SelectMany(s => s.Objects).Should().HaveCount(2);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_SchemasAndObjects_AreSortedAlphabetically()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -114,9 +100,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
             schema.Objects.Select(o => o.Name).Should().BeInAscendingOrder();
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_AllObjects_HaveTotalSizeHuman()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -127,9 +111,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
             .Should().OnlyContain(o => !string.IsNullOrEmpty(o.TotalSizeHuman));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_UsersTable_HasAtLeastThreeIncomingForeignKeys()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -144,9 +126,7 @@ public abstract class SchemaOverviewTestsBase(IDatabaseFixture fixture)
         users.IncomingForeignKeys.Should().BeGreaterThanOrEqualTo(3);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_SummaryAndMetadata_AreCorrect()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);

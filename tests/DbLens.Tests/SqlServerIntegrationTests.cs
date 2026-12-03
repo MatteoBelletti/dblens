@@ -17,11 +17,7 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture) : Schema
 
     private bool ShouldSkip => !_fixture.IsReachable;
 
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_ExcludesSystemSchemas_ByDefault()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -32,10 +28,7 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture) : Schema
             s.Name == "sys" || s.Name == "INFORMATION_SCHEMA" || s.Name.StartsWith("db_"));
     }
 
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_IncludeSystemSchemas_DoesNotThrowAndReturnsTables()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -49,19 +42,7 @@ public sealed class SqlServerIntegrationTests(SqlServerFixture fixture) : Schema
         result.Schemas.SelectMany(s => s.Objects).Should().NotBeEmpty();
     }
 
-
-
-
-
-
-
-
-
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task GetSchemaOverview_ViewsExcluded_WhenIncludeViewsFalse()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);

@@ -18,13 +18,7 @@ public sealed class PostgresCascadeTests(PostgresFixture fixture) : CascadeTests
 
     private bool ShouldSkip => !_fixture.IsReachable;
 
-
-
-
-
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SelfReferencing_ProducesSelfReferencingFinding()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -37,12 +31,4 @@ public sealed class PostgresCascadeTests(PostgresFixture fixture) : CascadeTests
             f.RuleId == CascadeRuleIds.SelfReferencing &&
             f.Table.EndsWith(".categories"));
     }
-
-
-
-
-
-
-
-
 }

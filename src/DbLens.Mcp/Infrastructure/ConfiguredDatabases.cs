@@ -80,10 +80,3 @@ public sealed class ConfiguredDatabases(IConfiguration configuration)
             $"No database is configured for {dialect}: pass connectionString, or set ConnectionStrings__{dialect} " +
             "in the server's environment.");
 }
-
-public static class ConfiguredDatabasesRegistration
-{
-    /// <summary>The databases the server is configured for. An inspector is built per call from the factory: it holds only a connection string and the pool is the driver's.</summary>
-    public static IServiceCollection AddConfiguredDatabases(this IServiceCollection services, IConfiguration configuration) =>
-        services.AddSingleton(new ConfiguredDatabases(configuration));
-}

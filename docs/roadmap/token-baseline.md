@@ -58,7 +58,7 @@ Total 28464 bytes, about 7116 tokens, every session.
 
 ## Line coverage per assembly (baseline of 3 December 2026)
 
-`dotnet test --collect:"XPlat Code Coverage"` on `50c1d23`, both demo databases up, 1409 tests. The simplification must not lower any line: a lower figure is read as a case lost. `dblens-docs` is the assembly of `DbLens.Docs.Cli`; `DbLens.Docs.Mcp` (96 lines, all covered) has since been folded into it.
+`dotnet test --collect:"XPlat Code Coverage"` on `50c1d23`, both demo databases up. The simplification must not lower any line: a lower figure is read as a case lost. `dblens-docs` is the assembly of `DbLens.Docs.Cli`; `DbLens.Docs.Mcp` (96 lines, all covered) has since been folded into it.
 
 | Assembly | Lines | Covered | Coverage |
 |---|---:|---:|---:|

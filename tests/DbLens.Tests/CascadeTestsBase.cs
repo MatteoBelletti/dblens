@@ -9,9 +9,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
 {
     private bool ShouldSkip => !fixture.IsReachable;
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_UsersTable_ReturnsPathWithDepthAtLeast3()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -24,9 +22,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         result.Paths.Max(p => p.Depth).Should().BeGreaterThanOrEqualTo(3);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_NullStartingTable_ReturnsAllCascadeRoots()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -40,9 +36,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
             .Contain(t => t.EndsWith(".users") || t.EndsWith(".categories"));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SetNullChain_ProducesBreaksWithSetNullFinding()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -56,9 +50,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
             f.Table.EndsWith(".audit_logs"));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_DisclaimerAlwaysPresent()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -69,9 +61,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         result.Disclaimer.Should().NotBeNullOrWhiteSpace();
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SummaryFindingAlwaysPresent()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -82,9 +72,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         result.Findings.Should().Contain(f => f.RuleId == CascadeRuleIds.Summary);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SummaryByRule_ContainsAllCascadeRules()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -96,9 +84,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
             result.Summary.ByRule.Should().ContainKey(ruleId);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SummaryBySeverity_ContainsAllSeverities()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -110,9 +96,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
             result.Summary.BySeverity.Should().ContainKey(sev);
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_Metadata_AreCorrect()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -125,9 +109,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         result.GeneratedAt.Should().NotBeNullOrWhiteSpace();
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_SchemaFilter_RestrictsResults()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -140,9 +122,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         result.Paths.Should().OnlyContain(p => p.RootTable.StartsWith($"{fixture.UserSchema}."));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_UsersTable_PathContainsOrderItems()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);
@@ -158,9 +138,7 @@ public abstract class CascadeTestsBase(IDatabaseFixture fixture)
         allToTables.Should().Contain(t => t.EndsWith(".order_items"));
     }
 
-    [SkippableFact]
-
-    [Trait("Category", "Integration")]
+    [SkippableFact, Trait("Category", "Integration")]
     public async Task CheckCascadePaths_DemoGoodSchema_ProducesNoFindings_ExceptSummary()
     {
         Skip.If(ShouldSkip, TestSkip.Reason);

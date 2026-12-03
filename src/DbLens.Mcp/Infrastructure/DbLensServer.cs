@@ -16,7 +16,7 @@ public static class DbLensServer
         services.AddSingleton<IDatabaseInspectorFactory, DatabaseInspectorFactory>();
         services.AddSingleton(new CertifiedQueryStore(
             configuration["DbLens:CertifiedQueriesPath"] is { } path && ConfiguredDatabases.IsSet(path) ? path : CertifiedQueryStore.DefaultPath()));
-        services.AddConfiguredDatabases(configuration);
+        services.AddSingleton(new ConfiguredDatabases(configuration));
         services.AddSingleton(new NamedConnections(configuration));
 
         // A tool the operator has not enabled is not listed: a model reads the description and the parameters of every tool in
