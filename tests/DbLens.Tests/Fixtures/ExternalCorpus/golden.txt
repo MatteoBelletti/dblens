@@ -1,0 +1,74 @@
+# TO REVIEW by a person: the severities below were read from the engine (tables of 5 million rows, 1 GB), not decided.
+# Read them as a DBA would before treating them as the expected answer. Points to look at first:
+#  - CREATE INDEX on a table the same script creates is Medium, not High: the table is not in the catalog, so it has no size.
+#  - A backfill without WHERE on a large table is High; with WHERE, Medium.
+#  - SET NOT NULL is High on a large table: it reads every row under a lock that blocks writes.
+## eShop/ApplicationDbContext/20230925223402_InitialMigration
+CreateIndex IX_AspNetRoleClaims_RoleId | migration-index-not-concurrent | Medium
+CreateIndex RoleNameIndex | migration-index-not-concurrent | Medium
+CreateIndex IX_AspNetUserClaims_UserId | migration-index-not-concurrent | Medium
+CreateIndex IX_AspNetUserLogins_UserId | migration-index-not-concurrent | Medium
+CreateIndex IX_AspNetUserRoles_RoleId | migration-index-not-concurrent | Medium
+CreateIndex EmailIndex | migration-index-not-concurrent | Medium
+CreateIndex UserNameIndex | migration-index-not-concurrent | Medium
+## eShop/ApplicationDbContext/20261117125859_RemoveSensitiveCardProfileData
+DropColumn CardHolderName | migration-destructive | Critical
+DropColumn CardNumber | migration-destructive | Critical
+DropColumn CardType | migration-destructive | Critical
+DropColumn Expiration | migration-destructive | Critical
+DropColumn SecurityNumber | migration-destructive | Critical
+## eShop/CatalogContext/20231009153249_Initial
+CreateIndex IX_Catalog_CatalogBrandId | migration-index-not-concurrent | Medium
+CreateIndex IX_Catalog_CatalogTypeId | migration-index-not-concurrent | Medium
+## eShop/CatalogContext/20231018163051_RemoveHiLoAndIndexCatalogName
+CreateIndex IX_Catalog_Name | migration-index-not-concurrent | High
+## eShop/CatalogContext/20231026091140_Outbox
+## eShop/OrderingContext/20230925222426_Initial
+CreateIndex IX_buyers_IdentityGuid | migration-index-not-concurrent | Medium
+CreateIndex IX_orderItems_OrderId | migration-index-not-concurrent | Medium
+CreateIndex IX_orders_BuyerId | migration-index-not-concurrent | Medium
+CreateIndex IX_orders_OrderStatusId | migration-index-not-concurrent | Medium
+CreateIndex IX_orders_PaymentMethodId | migration-index-not-concurrent | Medium
+CreateIndex IX_paymentmethods_BuyerId | migration-index-not-concurrent | Medium
+CreateIndex IX_paymentmethods_CardTypeId | migration-index-not-concurrent | Medium
+## eShop/OrderingContext/20231021004633_FixOrderitemseqSchema
+## eShop/OrderingContext/20231026091055_Outbox
+## eShop/OrderingContext/20240106121712_UseEnumForOrderStatus
+UpdateRows orders | migration-data-backfill | Medium
+DropTable orderstatus | migration-destructive | Critical
+DropColumn OrderStatusId | migration-destructive | Critical
+## eShop/OrderingContext/20261118154013_RemoveSensitivePaymentMethodData
+DropTable cardtypes | migration-destructive | Critical
+UpdateRows paymentmethods | migration-data-backfill | High
+SetNotNull PaymentToken | migration-blocking-lock | High
+DropColumn CardNumber | migration-destructive | Critical
+DropColumn CardTypeId | migration-destructive | Critical
+DropColumn Expiration | migration-destructive | Critical
+DropColumn CardHolderName | migration-destructive | Critical
+## eShop/WebhooksContext/20230925222606_Initial
+## eShopOnWeb/AppIdentityDbContext/20201202111612_InitialIdentityModel
+CreateIndex IX_AspNetRoleClaims_RoleId | migration-index-not-concurrent | Medium
+CreateIndex RoleNameIndex | migration-index-not-concurrent | Medium
+CreateIndex IX_AspNetUserClaims_UserId | migration-index-not-concurrent | Medium
+CreateIndex IX_AspNetUserLogins_UserId | migration-index-not-concurrent | Medium
+CreateIndex IX_AspNetUserRoles_RoleId | migration-index-not-concurrent | Medium
+CreateIndex EmailIndex | migration-index-not-concurrent | Medium
+CreateIndex UserNameIndex | migration-index-not-concurrent | Medium
+## eShopOnWeb/CatalogContext/20201202111507_InitialModel
+CreateIndex IX_BasketItems_BasketId | migration-index-not-concurrent | Medium
+CreateIndex IX_Catalog_CatalogBrandId | migration-index-not-concurrent | Medium
+CreateIndex IX_Catalog_CatalogTypeId | migration-index-not-concurrent | Medium
+CreateIndex IX_OrderItems_OrderId | migration-index-not-concurrent | Medium
+## eShopOnWeb/CatalogContext/20211026175614_FixBuyerId
+UpdateRows Orders | migration-data-backfill | Medium
+SetNotNull BuyerId | migration-blocking-lock | High
+SetNotNull BuyerId | migration-blocking-lock | High
+## eShopOnWeb/CatalogContext/20211231093753_FixShipToAddress
+UpdateRows Orders | migration-data-backfill | Medium
+SetNotNull ShipToAddress_ZipCode | migration-blocking-lock | High
+UpdateRows Orders | migration-data-backfill | Medium
+SetNotNull ShipToAddress_Street | migration-blocking-lock | High
+UpdateRows Orders | migration-data-backfill | Medium
+SetNotNull ShipToAddress_Country | migration-blocking-lock | High
+UpdateRows Orders | migration-data-backfill | Medium
+SetNotNull ShipToAddress_City | migration-blocking-lock | High
