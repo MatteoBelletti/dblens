@@ -28,23 +28,28 @@ public static class MigrationSafetyEngine
         List<string> caveats = [];
         HashSet<(string, string)> resolved = [];
 
+        ColumnState columns = new();
+        List<string> uncompared = [];
+
         foreach (var statement in statements)
         {
             var context = ResolveContext(statement, tables, request.DefaultSchema);
             if (context is not null) resolved.Add((context.Schema, context.Name));
 
-            findings.AddRange(EvaluateStatement(statement, context, request, dialect));
+            var change = ComparesTypes(statement, dialect) && context is not null ? TypeChange(statement, context, dialect, columns) : null;
+            if (change is null && ComparesTypes(statement, dialect) && context is { Columns: not null })
+                uncompared.Add(statement.ObjectName ?? "?");
+
+            findings.AddRange(EvaluateStatement(statement, context, request, dialect, change));
+            columns.Apply(statement, context, dialect);
         }
 
-        var uncompared = statements
-            .Where(s => ComparesTypes(s, dialect) && ResolveContext(s, tables, request.DefaultSchema) is { Columns: not null } c && TypeChange(s, c, dialect) is null)
-            .Select(s => s.ObjectName ?? "?")
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        uncompared = [.. uncompared.Distinct(StringComparer.OrdinalIgnoreCase)];
         if (uncompared.Count > 0)
             caveats.Add(
                 $"The type of column(s) {string.Join(", ", uncompared)} could not be compared with the catalog (the column was not found, " +
-                "or a type could not be read, or the statement collates), so the change is reported as if it rewrote the table.");
+                "or an earlier statement of the script changed it in a way that is not followed, or a type could not be read, or the statement collates), " +
+                "so the change is reported as if it rewrote the table.");
 
         var unrecognized = statements.Count(s => s.Kind == MigrationOperationKind.Unknown);
         if (unrecognized > 0)
@@ -109,14 +114,15 @@ public static class MigrationSafetyEngine
         MigrationStatement statement,
         MigrationTableContext? context,
         CheckMigrationSafetyRequest request,
-        DatabaseDialect dialect)
+        DatabaseDialect dialect,
+        (TypeChangeVerdict Verdict, string From, string To)? change)
     {
         var isLarge = context?.ApproximateRowCount >= request.LargeTableRowThreshold;
         var target = Qualify(statement, context);
 
-        if (ComparesTypes(statement, dialect) && context is not null && TypeChange(statement, context, dialect) is { } change)
+        if (change is { } compared && context is not null)
         {
-            yield return BuildTypeChangeFinding(statement, context, target, isLarge, dialect, change);
+            yield return BuildTypeChangeFinding(statement, context, target, isLarge, dialect, compared);
             yield break;
         }
 
@@ -192,21 +198,79 @@ public static class MigrationSafetyEngine
     }
 
     /// <summary>A statement that changes a column's type, which the catalog's type for that column can be compared with.</summary>
-    private static bool ComparesTypes(MigrationStatement statement, DatabaseDialect dialect) =>
+    internal static bool ComparesTypes(MigrationStatement statement, DatabaseDialect dialect) =>
         statement.ObjectName is not null
         && (statement.Kind == MigrationOperationKind.AlterColumnType
             || (statement.Kind == MigrationOperationKind.SetNotNull && dialect == DatabaseDialect.SqlServer));
 
     private static (TypeChangeVerdict Verdict, string From, string To)? TypeChange(
-        MigrationStatement statement, MigrationTableContext context, DatabaseDialect dialect)
+        MigrationStatement statement, MigrationTableContext context, DatabaseDialect dialect, ColumnState state)
     {
         if (statement.NewType is null) return null;
 
         var column = context.Columns?.FirstOrDefault(c => string.Equals(c.Name, statement.ObjectName, StringComparison.OrdinalIgnoreCase));
         if (column is null) return null;
 
-        var verdict = ColumnTypeChange.Decide(dialect, column.FullDataType, column.IsNullable, statement.NewType!, statement.NewNotNull, statement.HasUsing);
-        return verdict is null ? null : (verdict, column.FullDataType, statement.NewType!);
+        // The catalog is read before the script runs: what an earlier statement of the script made of the column is what this one changes.
+        if (state.Current(context, column) is not var (type, nullable)) return null;
+
+        var verdict = ColumnTypeChange.Decide(dialect, type, nullable, statement.NewType, statement.NewNotNull, statement.HasUsing);
+        return verdict is null ? null : (verdict, type, statement.NewType);
+    }
+
+    /// <summary>The type and nullability a column has at each point of the script, where an earlier statement changed it.</summary>
+    private sealed class ColumnState
+    {
+        private readonly Dictionary<(string, string, string), (string Type, bool Nullable)?> _columns = [];
+        private readonly HashSet<(string, string)> _tables = [];
+
+        public (string Type, bool Nullable)? Current(MigrationTableContext context, ColumnDetail column)
+        {
+            if (_tables.Contains(Table(context))) return null;
+            return _columns.TryGetValue(Key(context, column.Name), out var known) ? known : (column.FullDataType, column.IsNullable);
+        }
+
+        public void Apply(MigrationStatement statement, MigrationTableContext? context, DatabaseDialect dialect)
+        {
+            if (context is null) return;
+
+            if (statement.Kind is MigrationOperationKind.DropTable or MigrationOperationKind.RenameTable)
+            {
+                _tables.Add(Table(context));
+                return;
+            }
+
+            if (statement.ObjectName is not { } name) return;
+            var key = Key(context, name);
+
+            if (statement.Kind is MigrationOperationKind.DropColumn or MigrationOperationKind.AddColumn or MigrationOperationKind.RenameColumn)
+            {
+                _columns[key] = null;
+                return;
+            }
+
+            if (statement.Kind is not (MigrationOperationKind.AlterColumnType or MigrationOperationKind.SetNotNull or MigrationOperationKind.DropNotNull)) return;
+
+            var column = context.Columns?.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (column is null) return;
+
+            var before = _columns.TryGetValue(key, out var known) ? known : (column.FullDataType, column.IsNullable);
+            if (before is not { } now) return;
+
+            _columns[key] = statement.Kind switch
+            {
+                MigrationOperationKind.DropNotNull => (now.Type, true),
+                MigrationOperationKind.SetNotNull when statement.NewType is null => (now.Type, false),
+                _ when statement.NewType is null => null,
+                _ when dialect == DatabaseDialect.PostgreSql => (statement.NewType, now.Nullable),
+                _ => statement.NewNotNull is { } notNull ? (statement.NewType, !notNull) : null,
+            };
+        }
+
+        private static (string, string) Table(MigrationTableContext context) => (context.Schema, context.Name);
+
+        private static (string, string, string) Key(MigrationTableContext context, string column) =>
+            (context.Schema, context.Name, column.ToLowerInvariant());
     }
 
     private static Finding BuildTypeChangeFinding(
@@ -218,8 +282,12 @@ public static class MigrationSafetyEngine
 
         var finding = verdict switch
         {
-            { Rewrite: true } => BuildRewriteFinding(statement, context, target, isLarge, dialect,
+            { Rewrite: true, Certain: true } => BuildRewriteFinding(statement, context, target, isLarge, dialect,
                 $"{what} rewrites every row of the table and holds an exclusive lock for the whole operation: {verdict.Reason}.",
+                catalogChecked: true),
+            { Rewrite: true } => BuildRewriteFinding(statement, context, target, isLarge, dialect,
+                $"{what} is not a change known to avoid a rewrite ({verdict.Reason}), so it is treated as one that rewrites every row of the table " +
+                "and holds an exclusive lock for the whole operation.",
                 catalogChecked: true),
             { ScansForNotNull: true } => BuildBlockingFinding(statement, context, target, isLarge,
                 isLarge ? Severity.High : Severity.Medium,

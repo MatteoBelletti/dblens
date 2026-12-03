@@ -360,9 +360,11 @@ public abstract partial class DatabaseInspectorBase
 
             request = request with { DefaultSchema = request.DefaultSchema ?? DefaultSchema };
 
-            // The columns of the tables whose column type the script changes, and of no other table.
+            // The columns of the tables whose column the script changes the type of, and of no other table. The comparison is
+            // an addition to the analysis: a table or a login the read fails on leaves the analysis as it was, with a caveat.
+            string? columnsCaveat = null;
             var typed = statements
-                .Where(s => s.NewType is not null && s.Table is not null)
+                .Where(s => MigrationSafetyEngine.ComparesTypes(s, Dialect) && s.Table is not null)
                 .Select(s => MigrationSafetyEngine.ResolveContext(s, tables, request.DefaultSchema))
                 .OfType<MigrationTableContext>()
                 .Select(c => (c.Schema, c.Name))
@@ -370,13 +372,22 @@ public abstract partial class DatabaseInspectorBase
                 .ToList();
             if (typed.Count > 0)
             {
-                var details = await GetTableDetailsAsync(
-                    [.. catalog.Tables.Where(t => typed.Contains((t.Schema, t.Name)))], ct);
-                foreach (var table in details.Tables)
-                    tables[(table.Schema, table.Name)] = tables[(table.Schema, table.Name)] with { Columns = table.Columns };
+                try
+                {
+                    var details = await GetTableDetailsAsync([.. catalog.Tables.Where(t => typed.Contains((t.Schema, t.Name)))], ct);
+                    foreach (var table in details.Tables)
+                        tables[(table.Schema, table.Name)] = tables[(table.Schema, table.Name)] with { Columns = table.Columns };
+                    columnsCaveat = NotFoundCaveat(details);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Log.LogWarning(ex, "The columns of the tables a migration changes could not be read");
+                    columnsCaveat = "The columns of the tables the script changes could not be read from the catalog, so no type change was compared with it.";
+                }
             }
 
             var result = MigrationSafetyEngine.Analyze(statements, tables, request, Dialect);
+            result = result with { Caveats = WithCaveats(result.Caveats, columnsCaveat) };
 
             Log.LogInformation(
                 "Migration safety check completed: {Statements} statement(s), {Findings} finding(s)",

@@ -48,7 +48,6 @@ public sealed class MigrationTypeChangeTests
     [InlineData("timestamp(6) without time zone", "timestamp(3)", MigrationRuleIds.TableRewrite)]
     [InlineData("timestamp(3) with time zone", "timestamptz(6)", MigrationRuleIds.BlockingLock)]
     [InlineData("timestamp without time zone", "timestamptz", MigrationRuleIds.TableRewrite)]
-    [InlineData("integer[]", "bigint[]", MigrationRuleIds.TableRewrite)]
     public void Postgres_TypeChange_IsComparedWithTheCatalog(string current, string to, string rule)
     {
         var finding = Only(Analyze($"ALTER TABLE shop.t ALTER COLUMN c TYPE {to};", DatabaseDialect.PostgreSql, current));
@@ -65,6 +64,48 @@ public sealed class MigrationTypeChangeTests
 
         finding.RuleId.Should().Be(MigrationRuleIds.TableRewrite);
         finding.Description.Should().Contain("USING");
+    }
+
+    [Fact]
+    public void ASecondChangeOfTheSameColumn_IsComparedWithWhatTheFirstMadeOfIt()
+    {
+        var findings = Analyze(
+            "ALTER TABLE shop.t ALTER COLUMN c TYPE bigint;\nALTER TABLE shop.t ALTER COLUMN c TYPE integer;",
+            DatabaseDialect.PostgreSql, "integer").Findings.Where(f => f.RuleId != MigrationRuleIds.Summary).ToList();
+
+        findings.Select(f => f.RuleId).Should().Equal(MigrationRuleIds.TableRewrite, MigrationRuleIds.TableRewrite);
+        findings[1].Metadata!["fromType"].Should().Be("bigint");
+    }
+
+    [Fact]
+    public void AColumnTheScriptDropsAndAddsAgain_IsNotComparedWithTheCatalog()
+    {
+        var result = Analyze(
+            "ALTER TABLE shop.t DROP COLUMN c;\nALTER TABLE shop.t ADD COLUMN c text;\nALTER TABLE shop.t ALTER COLUMN c TYPE text;",
+            DatabaseDialect.PostgreSql, "text");
+
+        result.Findings.Should().Contain(f => f.RuleId == MigrationRuleIds.TableRewrite);
+        result.Caveats.Should().ContainSingle(c => c.Contains("could not be compared with the catalog"));
+    }
+
+    [Fact]
+    public void SqlServer_TwoWideningsInARow_AreBothMetadata()
+    {
+        var result = Analyze(
+            "ALTER TABLE [shop].[t] ALTER COLUMN [c] nvarchar(50) NULL;\nALTER TABLE [shop].[t] ALTER COLUMN [c] nvarchar(80) NULL;",
+            DatabaseDialect.SqlServer, "nvarchar(20)");
+
+        result.Findings.Where(f => f.RuleId != MigrationRuleIds.Summary).Select(f => f.Metadata!["typeChange"]).Should().Equal("metadata", "metadata");
+    }
+
+    [Fact]
+    public void ARewriteNotKnownToBeAvoided_IsNotStatedAsAFact_AndAUsingIs()
+    {
+        var unknown = Only(Analyze("ALTER TABLE shop.t ALTER COLUMN c TYPE bigint;", DatabaseDialect.PostgreSql, "integer"));
+        var using_ = Only(Analyze("ALTER TABLE shop.t ALTER COLUMN c TYPE text USING c::text;", DatabaseDialect.PostgreSql, "integer"));
+
+        unknown.Description.Should().Contain("is not a change known to avoid a rewrite");
+        using_.Description.Should().Contain("rewrites every row of the table").And.NotContain("known to avoid");
     }
 
     [Fact]
@@ -125,6 +166,8 @@ public sealed class MigrationTypeChangeTests
     [Theory]
     [InlineData("ALTER TABLE shop.t ALTER COLUMN missing TYPE text;", "integer")]
     [InlineData("ALTER TABLE shop.t ALTER COLUMN c TYPE text COLLATE \"C\";", "character varying(20)")]
+    [InlineData("ALTER TABLE shop.t ALTER COLUMN c TYPE text[];", "character varying(20)[]")]
+    [InlineData("ALTER TABLE shop.t ALTER COLUMN c TYPE bigint[];", "integer[]")]
     public void WhenTheTypesCannotBeCompared_ItIsARewriteWithACaveat(string ddl, string current)
     {
         var result = Analyze(ddl, DatabaseDialect.PostgreSql, current);

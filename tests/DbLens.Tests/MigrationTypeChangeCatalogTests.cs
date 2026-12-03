@@ -47,7 +47,21 @@ public abstract class MigrationTypeChangeCatalogTestsBase(IDatabaseFixture fixtu
         result.Caveats.Should().Contain(c => c.Contains("could not be compared with the catalog"));
     }
 
+    [SkippableFact]
+    [Trait("Category", "Integration")]
+    public async Task AStatementThatCollates_IsAnUncomparedRewrite()
+    {
+        Skip.If(ShouldSkip, TestSkip.Reason);
+
+        var result = await Fixture.Inspector!.CheckMigrationSafetyAsync(new CheckMigrationSafetyRequest(CollateDdl, Fixture.UserSchema));
+
+        result.Findings.Should().Contain(f => f.RuleId == MigrationRuleIds.TableRewrite);
+        result.Caveats.Should().Contain(c => c.Contains("could not be compared with the catalog"));
+    }
+
     protected abstract string MissingColumnDdl { get; }
+
+    protected abstract string CollateDdl { get; }
 }
 
 public sealed class PostgresMigrationTypeChangeCatalogTests(PostgresFixture fixture) : MigrationTypeChangeCatalogTestsBase(fixture), IClassFixture<PostgresFixture>
@@ -61,6 +75,8 @@ public sealed class PostgresMigrationTypeChangeCatalogTests(PostgresFixture fixt
     ];
 
     protected override string MissingColumnDdl => "ALTER TABLE users ALTER COLUMN nothing TYPE text;";
+
+    protected override string CollateDdl => "ALTER TABLE users ALTER COLUMN phone TYPE text COLLATE \"C\";";
 }
 
 public sealed class SqlServerMigrationTypeChangeCatalogTests(SqlServerFixture fixture) : MigrationTypeChangeCatalogTestsBase(fixture), IClassFixture<SqlServerFixture>
@@ -76,4 +92,6 @@ public sealed class SqlServerMigrationTypeChangeCatalogTests(SqlServerFixture fi
     ];
 
     protected override string MissingColumnDdl => "ALTER TABLE dbo.users ALTER COLUMN nothing nvarchar(10) NULL;";
+
+    protected override string CollateDdl => "ALTER TABLE dbo.users ALTER COLUMN phone nvarchar(20) COLLATE Latin1_General_BIN NULL;";
 }

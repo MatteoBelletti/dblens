@@ -273,8 +273,9 @@ is reported as a rewrite, which can over-report: dblens does not claim a change 
 | SQL Server | nullability alone: the same type with `NOT NULL` → `NULL`, or `NULL` → `NOT NULL` (which reads every row to check it, and is reported as a blocking scan) | ALTER TABLE, `ALTER COLUMN` | `int → int NULL`, `int → int NOT NULL` (log constant at 1,000 and 100,000 rows) |
 | SQL Server | a longer length of `varchar` / `nvarchar` / `varbinary`, neither side `MAX`, **with nullability unchanged** | ALTER TABLE, `ALTER COLUMN`: a longer length is a change of metadata | `nvarchar(20) → nvarchar(50)`; with `NOT NULL` newly stated the log grows with the rows, so that is a rewrite |
 
-A `USING` clause, a `COLLATE` clause, a shorter length, `integer → bigint`, `MAX`, and every other conversion are reported as a rewrite. When the column is not in the
-catalog, or a type cannot be read, the statement keeps the answer it had before the comparison and a caveat says so.
+A `USING` clause, a `COLLATE` clause, an array type, a shorter length, `integer → bigint`, `MAX`, and every other conversion are reported as a rewrite. When the column is not in the
+catalog, a type cannot be read, or an earlier statement of the same script dropped, renamed or re-added the column, the statement keeps the answer it had before the comparison and a caveat says so; a column the script changes twice is compared the second time with what the first made of it.
+The finding says the rewrite as a fact only for a `USING`; for the rest it says the change is not known to avoid one. If the catalog read fails, the script is analysed as it was and a caveat says that no type was compared.
 SQL Server statements that do not state `NULL` or `NOT NULL` are a rewrite too: the nullability they leave depends on the session.
 The doc pages are named from memory of their content: the tool could not read them when the rules were written, so the measurement is what stands behind each line.
 

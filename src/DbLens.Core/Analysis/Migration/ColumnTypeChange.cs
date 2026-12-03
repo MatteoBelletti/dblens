@@ -13,8 +13,9 @@ internal sealed record ColumnType(string Name, IReadOnlyList<string> Args)
 
 /// <summary>What changing a column from one type to another costs, and why.</summary>
 /// <param name="Rewrite">Every row is written again.</param>
+/// <param name="Certain">The rewrite is a fact of the statement (a USING expression). Otherwise the change is only not known to avoid one.</param>
 /// <param name="ScansForNotNull">The change makes the column NOT NULL, which reads every row to check it (no row is written).</param>
-internal sealed record TypeChangeVerdict(bool Rewrite, bool ScansForNotNull, string Reason);
+internal sealed record TypeChangeVerdict(bool Rewrite, bool ScansForNotNull, string Reason, bool Certain = false);
 
 /// <summary>
 /// Compares the type a column has, read from the catalog, with the type a script gives it. A change is known not to
@@ -53,7 +54,7 @@ internal static partial class ColumnTypeChange
     /// <summary>Null for what is not a plain type: an array, a domain name with a schema, a quoted name.</summary>
     public static ColumnType? Parse(string? text)
     {
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (string.IsNullOrWhiteSpace(text) || text.Contains('[') && text.Contains("[]")) return null;
         var m = TypeRx().Match(text.Trim().Trim('[', ']'));
         if (!m.Success) return null;
 
@@ -86,7 +87,7 @@ internal static partial class ColumnTypeChange
     private static TypeChangeVerdict Postgres(ColumnType from, ColumnType to, bool hasUsing)
     {
         if (hasUsing)
-            return new(true, false, "a USING expression computes the new values, so every row is written again");
+            return new(true, false, "a USING expression computes the new values, so every row is written again", Certain: true);
 
         if (Same(from, to))
             return new(false, false, "the type is the same");
