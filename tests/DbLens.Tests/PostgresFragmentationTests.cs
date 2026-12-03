@@ -1,6 +1,9 @@
+using DbLens.Core.Abstractions;
 using DbLens.Core.Analysis;
 using DbLens.Core.Analysis.Fragmentation;
+using DbLens.Postgres;
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DbLens.Tests;
 
@@ -100,5 +103,57 @@ public sealed class PostgresFragmentationTests(PostgresFixture fixture) : Fragme
             await using var command = new Npgsql.NpgsqlCommand(sql, connection);
             await command.ExecuteNonQueryAsync();
         }
+    }
+}
+
+/// <summary>pgstattuple in a schema of its own, outside the search_path of every login: it is found by its schema, not by its bare name.</summary>
+public sealed class PostgresExtensionSchemaTests(PostgresExtensionSchemaFixture fixture) : IClassFixture<PostgresExtensionSchemaFixture>
+{
+    [SkippableFact]
+    [Trait("Category", "Integration")]
+    public async Task AnalyzeFragmentation_MeasuresWithTheExtensionInAnotherSchema()
+    {
+        Skip.If(!fixture.IsReachable, TestSkip.Reason);
+
+        var result = await fixture.Inspector!.AnalyzeFragmentationAsync(new AnalyzeFragmentationRequest(Schema: "public", MinPageCount: 0));
+
+        result.StatsAvailable.Should().BeTrue();
+        result.Summary.IndexesAnalyzed.Should().BeGreaterThan(0);
+        result.Summary.IndexesNotMeasured.Should().Be(0);
+    }
+}
+
+public sealed class PostgresExtensionSchemaFixture : IAsyncLifetime
+{
+    private const string Database = "dblens_ext";
+
+    private const string SetupSql = """
+        CREATE SCHEMA tuples;
+        CREATE EXTENSION pgstattuple SCHEMA tuples;
+        CREATE TABLE public.things (id int PRIMARY KEY, name text);
+        INSERT INTO public.things SELECT g, 'n' || g FROM generate_series(1, 100) g;
+        """;
+
+    public bool IsReachable { get; private set; }
+
+    public IDatabaseInspector? Inspector { get; private set; }
+
+    public async Task InitializeAsync()
+    {
+        if (!await PostgresAdmin.IsReachableAsync()) return;
+
+        // From here a failure is a broken fixture, not an unreachable database: it must fail, not skip.
+        await PostgresAdmin.DropAsync(Database);
+        await PostgresAdmin.RecreateAsync(Database);
+        await PostgresAdmin.ExecuteAsync(PostgresAdmin.On(Database), SetupSql);
+
+        Inspector = new PostgresInspector(
+            new Npgsql.NpgsqlConnectionStringBuilder(TestConnections.PostgreSql) { Database = Database }.ToString(), NullLogger<PostgresInspector>.Instance);
+        IsReachable = true;
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (IsReachable) await PostgresAdmin.DropAsync(Database);
     }
 }

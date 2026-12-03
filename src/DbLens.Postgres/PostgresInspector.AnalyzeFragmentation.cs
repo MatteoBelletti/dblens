@@ -1,4 +1,5 @@
 using System.Data.Common;
+using DbLens.Core.Analysis;
 using DbLens.Core.Analysis.Fragmentation;
 using DbLens.Core.Inspection;
 using Npgsql;
@@ -8,8 +9,12 @@ namespace DbLens.Postgres;
 
 public sealed partial class PostgresInspector
 {
-    private const string PgStatTupleAvailableSql =
-        "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgstattuple')";
+    // The extension may live in any schema, and one outside the login's search_path is not found by a bare name.
+    private const string PgStatTupleSchemaSql =
+        "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pgstattuple'";
+
+    // Set by FragmentationUnavailableAsync, which the base runs before any measurement of a call.
+    private string _pgstattupleSchema = "public";
 
     // Lists the btree indexes of the scope with their page counts and measures nothing: pgstatindex fully
     // scans the index it is given, so the base calls it once per index that clears the page-count threshold
@@ -38,9 +43,9 @@ public sealed partial class PostgresInspector
         )
         """;
 
-    private const string FragmentationMeasureSql = """
+    private string FragmentationMeasureSql => $"""
         SELECT leaf_fragmentation AS fragmentation_percent, avg_leaf_density AS page_density_percent
-        FROM pgstatindex(@index_oid::oid::regclass)
+        FROM {SqlIdentifier.Quote(_pgstattupleSchema, Dialect)}.pgstatindex(@index_oid::oid::regclass)
         """;
 
     protected override DbCommand FragmentationCandidatesCommand(DbConnection conn, IReadOnlyList<ScopedTable> tables) =>
@@ -55,12 +60,15 @@ public sealed partial class PostgresInspector
 
     protected override async Task<string?> FragmentationUnavailableAsync(DbConnection conn, CancellationToken ct)
     {
-        await using var installed = Command(conn, PgStatTupleAvailableSql);
-        if (await installed.ExecuteScalarAsync(ct) is true)
+        await using var installed = Command(conn, PgStatTupleSchemaSql);
+        if (await installed.ExecuteScalarAsync(ct) is string schema)
         {
+            _pgstattupleSchema = schema;
+
             // Checked up front: with every index below the size threshold nothing would call the function, and
             // a login that may not run it would get an empty analysis that reads as an all-clear.
-            await using var allowed = Command(conn, "SELECT has_function_privilege('pgstatindex(regclass)', 'EXECUTE')");
+            await using var allowed = Command(conn, "SELECT has_function_privilege(@signature, 'EXECUTE')");
+            allowed.Parameters.Add(new NpgsqlParameter("signature", NpgsqlDbType.Text) { Value = $"{SqlIdentifier.Quote(schema, Dialect)}.pgstatindex(regclass)" });
             return await allowed.ExecuteScalarAsync(ct) is true ? null : PermissionDeniedText("permission denied for function pgstatindex");
         }
 

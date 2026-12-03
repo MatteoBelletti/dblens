@@ -178,7 +178,7 @@ counted in `IndexesNotMeasured`: it is neither reported nor cleared. On a databa
 
 Indexes under 1 000 pages (~8 MB) are skipped and counted in the summary.
 
-**Requirements:** PostgreSQL needs the `pgstattuple` extension and the right to call `pgstatindex`
+**Requirements:** PostgreSQL needs the `pgstattuple` extension (in any schema: it is called by its schema, not by the login's `search_path`) and the right to call `pgstatindex`
 (`pg_stat_scan_tables`, part of `pg_monitor`), and only btree indexes are measured; SQL Server needs
 `VIEW DATABASE STATE`. When the statistics cannot be read the result says `StatsAvailable: false`
 with an empty `Findings` list — that means *not measured*, not *healthy*.
