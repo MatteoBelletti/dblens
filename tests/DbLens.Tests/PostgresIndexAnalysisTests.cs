@@ -8,44 +8,13 @@ namespace DbLens.Tests;
 /// Requires the dblens-postgres container running with the demo schema.
 /// Skipped automatically when PostgreSQL is not reachable.
 /// </summary>
-public sealed class PostgresIndexAnalysisTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed class PostgresIndexAnalysisTests(PostgresFixture fixture) : IndexAnalysisTestsBase(fixture), IClassFixture<PostgresFixture>
 {
     private readonly PostgresFixture _fixture = fixture;
 
     private bool ShouldSkip => !_fixture.IsReachable;
 
     // --- Acceptance criterion 1 ---
-
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task AnalyzeIndexes_PublicSchema_ReturnsAtLeastFourFindings()
-    {
-        Skip.If(ShouldSkip, TestSkip.Reason);
-
-        var result = await _fixture.Inspector!.AnalyzeIndexesAsync(
-            new AnalyzeIndexesRequest(Schema: "public", IncludeUnusedIndexes: false));
-
-        result.Findings.Should().HaveCountGreaterThanOrEqualTo(4,
-            "the public demo schema has at least 7 FK-without-index issues");
-        result.Summary.TotalFindings.Should().Be(result.Findings.Count);
-    }
-
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task AnalyzeIndexes_PublicSchema_FkWithoutIndex_DetectedOnExpectedTables()
-    {
-        Skip.If(ShouldSkip, TestSkip.Reason);
-
-        var result = await _fixture.Inspector!.AnalyzeIndexesAsync(
-            new AnalyzeIndexesRequest(Schema: "public", IncludeUnusedIndexes: false));
-
-        var fkFindings = result.Findings.Where(f => f.RuleId == "fk-without-index").ToList();
-
-        // These tables have FK columns with no covering index in the demo schema
-        var tablesWithIssue = fkFindings.Select(f => f.Table).ToHashSet();
-        tablesWithIssue.Should().Contain("public.addresses", "addresses.user_id has no index");
-        tablesWithIssue.Should().Contain("public.orders", "orders.user_id has no index");
-        tablesWithIssue.Should().Contain("public.categories", "categories.parent_id has no index");
-        tablesWithIssue.Should().Contain("public.products", "products.category_id has no index");
-    }
 
     [SkippableFact, Trait("Category", "Integration")]
     public async Task AnalyzeIndexes_FkWithoutIndex_SqlFix_UsesExpectedPattern()
@@ -109,24 +78,6 @@ public sealed class PostgresIndexAnalysisTests(PostgresFixture fixture) : IClass
     }
 
     // --- Acceptance criterion 5 ---
-
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task AnalyzeIndexes_UnusedIndexMinDays_ExceedsUptimeDays_SkipsRuleAndAddsCaveat()
-    {
-        Skip.If(ShouldSkip, TestSkip.Reason);
-
-        // int.MaxValue days far exceeds any real DB uptime (~5.9M years).
-        var result = await _fixture.Inspector!.AnalyzeIndexesAsync(
-            new AnalyzeIndexesRequest(
-                Schema: "public",
-                IncludeUnusedIndexes: true,
-                UnusedIndexMinDays: int.MaxValue));
-
-        result.Findings.Should().NotContain(f => f.RuleId == "unused-index",
-            "unused-index rule should be skipped when uptime < unusedIndexMinDays");
-        result.Caveats.Should().Contain(c => c.Contains("unused-index"),
-            "a caveat must explain why the rule was skipped");
-    }
 
     // --- Summary structure ---
 

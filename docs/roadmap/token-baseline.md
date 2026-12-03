@@ -42,18 +42,18 @@ Total 28464 bytes, about 7116 tokens, every session.
 | `analyze_fragmentation` | 2120 | 530 | 0 | 0.0% | 140 |
 | `analyze_denormalization` | 10451 | 2612 | 0 | 0.0% | 140 |
 | `analyze_table_hygiene` | 3693 | 923 | 0 | 0.0% | 140 |
-| `build_glossary` | 10830 | 2707 | 0 | 0.0% | 140 |
+| `build_glossary` | 10832 | 2708 | 0 | 0.0% | 140 |
 | `check_cascade_paths` | 8708 | 2177 | 0 | 0.0% | 140 |
 | `check_migration_safety` | 1776 | 444 | 0 | 0.0% | 140 |
 | `compare_ef_model` | 8008 | 2002 | 0 | 0.0% | 140 |
 | `explain_query` | 2280 | 570 | 0 | 0.0% | 140 |
-| `find_hot_queries` | 3397 | 849 | 0 | 0.0% | 140 |
+| `find_hot_queries` | 3401 | 850 | 0 | 0.0% | 140 |
 | `infer_relationships` | 6944 | 1736 | 0 | 0.0% | 140 |
 | `scan_gdpr` | 12153 | 3038 | 0 | 0.0% | 140 |
 | `certify_query` | 471 | 117 | 0 | 0.0% | 140 |
 | `list_certified_queries` | 236 | 59 | 0 | 0.0% | 0 |
 | `query_with_receipt` | 526 | 131 | 0 | 0.0% | 140 |
-| **all** | **89504** | **22376** | **0** | **0.0%** | **2380** |
+| **all** | **89510** | **22377** | **0** | **0.0%** | **2380** |
 <!-- measure:end -->
 
 ## Line coverage per assembly (baseline of 3 December 2026)
