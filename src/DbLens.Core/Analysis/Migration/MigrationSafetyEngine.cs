@@ -36,6 +36,16 @@ public static class MigrationSafetyEngine
             findings.AddRange(EvaluateStatement(statement, context, request, dialect));
         }
 
+        var uncompared = statements
+            .Where(s => ComparesTypes(s, dialect) && ResolveContext(s, tables, request.DefaultSchema) is { Columns: not null } c && TypeChange(s, c, dialect) is null)
+            .Select(s => s.ObjectName ?? "?")
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (uncompared.Count > 0)
+            caveats.Add(
+                $"The type of column(s) {string.Join(", ", uncompared)} could not be compared with the catalog (the column was not found, " +
+                "or a type could not be read, or the statement collates), so the change is reported as if it rewrote the table.");
+
         var unrecognized = statements.Count(s => s.Kind == MigrationOperationKind.Unknown);
         if (unrecognized > 0)
             caveats.Add(
@@ -103,6 +113,12 @@ public static class MigrationSafetyEngine
     {
         var isLarge = context?.ApproximateRowCount >= request.LargeTableRowThreshold;
         var target = Qualify(statement, context);
+
+        if (ComparesTypes(statement, dialect) && context is not null && TypeChange(statement, context, dialect) is { } change)
+        {
+            yield return BuildTypeChangeFinding(statement, context, target, isLarge, dialect, change);
+            yield break;
+        }
 
         switch (statement.Kind)
         {
@@ -175,9 +191,60 @@ public static class MigrationSafetyEngine
         }
     }
 
+    /// <summary>A statement that changes a column's type, which the catalog's type for that column can be compared with.</summary>
+    private static bool ComparesTypes(MigrationStatement statement, DatabaseDialect dialect) =>
+        statement.ObjectName is not null
+        && (statement.Kind == MigrationOperationKind.AlterColumnType
+            || (statement.Kind == MigrationOperationKind.SetNotNull && dialect == DatabaseDialect.SqlServer));
+
+    private static (TypeChangeVerdict Verdict, string From, string To)? TypeChange(
+        MigrationStatement statement, MigrationTableContext context, DatabaseDialect dialect)
+    {
+        if (statement.NewType is null) return null;
+
+        var column = context.Columns?.FirstOrDefault(c => string.Equals(c.Name, statement.ObjectName, StringComparison.OrdinalIgnoreCase));
+        if (column is null) return null;
+
+        var verdict = ColumnTypeChange.Decide(dialect, column.FullDataType, column.IsNullable, statement.NewType!, statement.NewNotNull, statement.HasUsing);
+        return verdict is null ? null : (verdict, column.FullDataType, statement.NewType!);
+    }
+
+    private static Finding BuildTypeChangeFinding(
+        MigrationStatement statement, MigrationTableContext context, string target, bool isLarge, DatabaseDialect dialect,
+        (TypeChangeVerdict Verdict, string From, string To) change)
+    {
+        var (verdict, from, to) = change;
+        var what = $"Changing '{statement.ObjectName}' from {from} to {to}";
+
+        var finding = verdict switch
+        {
+            { Rewrite: true } => BuildRewriteFinding(statement, context, target, isLarge, dialect,
+                $"{what} rewrites every row of the table and holds an exclusive lock for the whole operation: {verdict.Reason}.",
+                catalogChecked: true),
+            { ScansForNotNull: true } => BuildBlockingFinding(statement, context, target, isLarge,
+                isLarge ? Severity.High : Severity.Medium,
+                $"{what} writes no row ({verdict.Reason}), but making the column NOT NULL reads the whole table to verify no NULLs remain, " +
+                (dialect == DatabaseDialect.PostgreSql ? "holding an ACCESS EXCLUSIVE lock throughout." : "holding a schema modification lock throughout.")),
+            _ => BuildBlockingFinding(statement, context, target, isLarge, Severity.Low,
+                $"{what} writes no row ({verdict.Reason}). It still takes " +
+                (dialect == DatabaseDialect.PostgreSql ? "an ACCESS EXCLUSIVE" : "a schema modification") +
+                " lock, for as long as the statement waits for the table and runs."),
+        };
+
+        return finding with
+        {
+            Metadata = new Dictionary<string, object>(finding.Metadata!)
+            {
+                ["fromType"] = from,
+                ["toType"] = to,
+                ["typeChange"] = verdict.Rewrite ? "rewrite" : verdict.ScansForNotNull ? "scan" : "metadata",
+            },
+        };
+    }
+
     private static Finding BuildRewriteFinding(
         MigrationStatement statement, MigrationTableContext? context, string target,
-        bool isLarge, DatabaseDialect dialect, string why, bool isTypeChange = true)
+        bool isLarge, DatabaseDialect dialect, string why, bool isTypeChange = true, bool catalogChecked = false)
     {
         return new Finding(
             RuleId:     MigrationRuleIds.TableRewrite,
@@ -199,7 +266,7 @@ public static class MigrationSafetyEngine
                           : "")
                     : " At this size the rewrite should complete quickly, but it still takes an " +
                       "exclusive lock for its duration.") +
-                (dialect == DatabaseDialect.PostgreSql && isTypeChange
+                (dialect == DatabaseDialect.PostgreSql && isTypeChange && !catalogChecked
                     ? " Note that PostgreSQL avoids the rewrite for some type changes (for example " +
                       "widening varchar); verify against your server version."
                     : ""),
@@ -400,7 +467,7 @@ public static class MigrationSafetyEngine
 
     // ── Helpers ────────────────────────────────────────────────────────────────
 
-    private static MigrationTableContext? ResolveContext(
+    internal static MigrationTableContext? ResolveContext(
         MigrationStatement statement,
         IReadOnlyDictionary<(string Schema, string Table), MigrationTableContext> tables,
         string? defaultSchema)

@@ -358,8 +358,25 @@ public abstract partial class DatabaseInspectorBase
                 t => new MigrationTableContext(
                     t.Schema, t.Name, t.ApproximateRowCount, t.TotalSizeBytes, t.IncomingForeignKeys));
 
-            var result = MigrationSafetyEngine.Analyze(
-                statements, tables, request with { DefaultSchema = request.DefaultSchema ?? DefaultSchema }, Dialect);
+            request = request with { DefaultSchema = request.DefaultSchema ?? DefaultSchema };
+
+            // The columns of the tables whose column type the script changes, and of no other table.
+            var typed = statements
+                .Where(s => s.NewType is not null && s.Table is not null)
+                .Select(s => MigrationSafetyEngine.ResolveContext(s, tables, request.DefaultSchema))
+                .OfType<MigrationTableContext>()
+                .Select(c => (c.Schema, c.Name))
+                .Distinct()
+                .ToList();
+            if (typed.Count > 0)
+            {
+                var details = await GetTableDetailsAsync(
+                    [.. catalog.Tables.Where(t => typed.Contains((t.Schema, t.Name)))], ct);
+                foreach (var table in details.Tables)
+                    tables[(table.Schema, table.Name)] = tables[(table.Schema, table.Name)] with { Columns = table.Columns };
+            }
+
+            var result = MigrationSafetyEngine.Analyze(statements, tables, request, Dialect);
 
             Log.LogInformation(
                 "Migration safety check completed: {Statements} statement(s), {Findings} finding(s)",

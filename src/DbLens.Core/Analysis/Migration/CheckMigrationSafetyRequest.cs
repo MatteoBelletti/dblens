@@ -1,3 +1,5 @@
+using DbLens.Core.Models;
+
 namespace DbLens.Core.Analysis.Migration;
 
 public sealed record CheckMigrationSafetyRequest(
@@ -19,5 +21,7 @@ public sealed record MigrationTableContext(
     /// <summary>Approximate row count from database statistics. Null when never analyzed.</summary>
     long? ApproximateRowCount,
     long TotalSizeBytes,
-    long IncomingForeignKeys
+    long IncomingForeignKeys,
+    /// <summary>The table's columns, read only for a table whose column the script changes the type of. Null when not read.</summary>
+    IReadOnlyList<ColumnDetail>? Columns = null
 );

@@ -119,7 +119,16 @@ public static class DdlClassifier
             $@"(?<column>{Ident})", Opts);
 
     private static readonly Regex AlterColumnTypeRx =
-        new($@"^\s*(?:ALTER|MODIFY)\s+(?:COLUMN\s+)?(?<column>{Ident})\s+(?:SET\s+DATA\s+)?TYPE\s+", Opts);
+        new($@"^\s*(?:ALTER|MODIFY)\s+(?:COLUMN\s+)?(?<column>{Ident})\s+(?:SET\s+DATA\s+)?TYPE\s+(?<type>.*)$", Opts);
+
+    private static readonly Regex UsingRx = new(@"\bUSING\b", Opts);
+
+    private static readonly Regex CollateRx = new(@"\bCOLLATE\b", Opts);
+
+    // What follows the type in an ALTER COLUMN: the clauses that end it.
+    private static readonly Regex TypeEndRx = new(@"\s+(?:USING|COLLATE)\b.*$", Opts);
+
+    private static readonly Regex NullRx = new(@"\bNULL\b", Opts);
 
     private static readonly Regex AlterColumnSetNotNullRx =
         new($@"^\s*ALTER\s+(?:COLUMN\s+)?(?<column>{Ident})\s+SET\s+NOT\s+NULL", Opts);
@@ -369,8 +378,15 @@ public static class DdlClassifier
         string sql, string? schema, string? table, string rest)
     {
         if (AlterColumnTypeRx.Match(rest) is { Success: true } act)
+        {
+            var typeText = act.Groups["type"].Value;
             return Build(sql, MigrationOperationKind.AlterColumnType, schema, table,
-                Clean(act.Groups["column"].Value), OnlineRx.IsMatch(rest));
+                Clean(act.Groups["column"].Value), OnlineRx.IsMatch(rest)) with
+            {
+                NewType = CollateRx.IsMatch(typeText) ? null : TypeEndRx.Replace(typeText, "").Trim().TrimEnd(';').Trim(),
+                HasUsing = UsingRx.IsMatch(typeText),
+            };
+        }
 
         if (AlterColumnSetNotNullRx.Match(rest) is { Success: true } snn)
             return Build(sql, MigrationOperationKind.SetNotNull, schema, table,
@@ -407,11 +423,15 @@ public static class DdlClassifier
         if (rest.StartsWith("ALTER COLUMN", StringComparison.OrdinalIgnoreCase)
             && SqlServerAlterColumnRx.Match(rest) is { Success: true } ssac)
         {
-            var kind = NotNullRx.IsMatch(ssac.Groups["rest"].Value)
-                ? MigrationOperationKind.SetNotNull
-                : MigrationOperationKind.AlterColumnType;
+            var after = ssac.Groups["rest"].Value;
+            var notNull = NotNullRx.IsMatch(after);
+            var kind = notNull ? MigrationOperationKind.SetNotNull : MigrationOperationKind.AlterColumnType;
 
-            return Build(sql, kind, schema, table, Clean(ssac.Groups["column"].Value), false);
+            return Build(sql, kind, schema, table, Clean(ssac.Groups["column"].Value), false) with
+            {
+                NewType = CollateRx.IsMatch(after) ? null : ssac.Groups["type"].Value.Trim(),
+                NewNotNull = notNull ? true : NullRx.IsMatch(after) ? false : null,
+            };
         }
 
         if (AddDefaultForRx.Match(rest) is { Success: true } adf)
