@@ -1,3 +1,7 @@
+using DbLens.Core.Abstractions;
+using DbLens.Postgres;
+using DbLens.SqlServer;
+using Microsoft.Extensions.Logging.Abstractions;
 using DbLens.Core.Analysis.Migration;
 using DbLens.Core.Models;
 using FluentAssertions;
@@ -23,7 +27,10 @@ public abstract class GroundTruthFixture : IAsyncLifetime
 
     protected abstract Task<bool> BuildAsync();
 
-    private protected abstract Task<IReadOnlyList<Observed>> MeasureAsync(IReadOnlyList<GroundTruthUnit> units);
+    private protected abstract Task<IReadOnlyList<Observed>> MeasureAsync(IReadOnlyList<GroundTruthUnit> units, Func<int, GroundTruthUnit, Task> before);
+
+    /// <summary>The real inspector of the database the declared side reads its catalog from, as the product does.</summary>
+    protected abstract IDatabaseInspector Inspector { get; }
 
     protected abstract Task DropAsync();
 
@@ -35,11 +42,20 @@ public abstract class GroundTruthFixture : IAsyncLifetime
 
         var script = Script(Provider, "EfOperations");
         var statements = DdlClassifier.Classify(script, Dialect);
-        var units = MigrationGroundTruth.Units(script, statements, Dialect);
-        var observed = await MeasureAsync(units);
+        var units = MigrationGroundTruth.Units(script, statements, Dialect).Concat(TypeChangeCases.Units(Dialect)).ToList();
+        // The catalog is read just before each statement runs: the script changes it as it goes.
+        Dictionary<int, IReadOnlyList<ColumnDetail>?> columns = [];
+        var observed = await MeasureAsync(units, async (at, unit) => columns[at] = await ColumnsOfAsync(unit.Statement));
 
-        Rows = [.. units.Select((u, i) => new GroundTruthRow($"{u.Statement.Kind} {u.Statement.ObjectName}".Trim(), Declared.Of(u.Statement, Dialect), observed[i]))];
+        Rows = [.. units.Select((u, i) => new GroundTruthRow(u.Label is null ? $"{u.Statement.Kind} {u.Statement.ObjectName}".Trim() : $"{u.Statement.Kind} {u.Label}", Declared.Of(u.Statement, Dialect, columns[i]), observed[i]))];
         IsReachable = true;
+    }
+
+    private async Task<IReadOnlyList<ColumnDetail>?> ColumnsOfAsync(MigrationStatement statement)
+    {
+        if (statement.Table is null) return null;
+        var details = await Inspector.GetTableDetailsAsync(new TableDetailsRequest([$"{statement.Schema ?? "shop"}.{statement.Table}"]));
+        return details.Tables.FirstOrDefault()?.Columns;
     }
 
     public async Task DisposeAsync()
@@ -71,12 +87,14 @@ public sealed class PostgresGroundTruthFixture : GroundTruthFixture
             INSERT INTO shop.products (name, sku, price, stock, category_id) SELECT 'product ' || g, 'sku' || g, 9.5, 10, 1 + g % {RowCount / 10} FROM generate_series(1, {RowCount}) g;
             INSERT INTO shop.orders (user_id, total, status, created_at) SELECT 1 + g % {RowCount}, 10, 'paid', now() FROM generate_series(1, {RowCount}) g;
             INSERT INTO shop.order_items (order_id, product_id, quantity, unit_price) SELECT 1 + g % {RowCount}, 1 + g % {RowCount}, 1, 9.5 FROM generate_series(1, {RowCount}) g;
-            """);
+            """ + TypeChangeCases.Setup(DatabaseDialect.PostgreSql, $"generate_series(1, {RowCount}) g"));
         return true;
     }
 
-    private protected override Task<IReadOnlyList<Observed>> MeasureAsync(IReadOnlyList<GroundTruthUnit> units) =>
-        MigrationGroundTruth.PostgresAsync(PostgresAdmin.On(Database), units);
+    private protected override Task<IReadOnlyList<Observed>> MeasureAsync(IReadOnlyList<GroundTruthUnit> units, Func<int, GroundTruthUnit, Task> before) =>
+        MigrationGroundTruth.PostgresAsync(PostgresAdmin.On(Database), units, before);
+
+    protected override IDatabaseInspector Inspector => new PostgresInspector(PostgresAdmin.On(Database), NullLogger<PostgresInspector>.Instance);
 
     protected override Task DropAsync() => PostgresAdmin.DropAsync(Database);
 }
@@ -111,14 +129,16 @@ public sealed class SqlServerGroundTruthFixture : GroundTruthFixture
                 INSERT INTO shop.products (name, sku, price, stock, category_id) SELECT 'product ' + CAST(g AS varchar(10)), 'sku' + CAST(g AS varchar(10)), 9.5, 10, 1 + g % (@n / 10) FROM #n;
                 INSERT INTO shop.orders (user_id, total, status, created_at) SELECT 1 + g % @n, 10, 'paid', SYSDATETIMEOFFSET() FROM #n;
                 INSERT INTO shop.order_items (order_id, product_id, quantity, unit_price) SELECT 1 + g % @n, 1 + g % @n, 1, 9.5 FROM #n;
-                """);
+                """ + TypeChangeCases.Setup(DatabaseDialect.SqlServer, "#n"));
         }
 
         return true;
     }
 
-    private protected override Task<IReadOnlyList<Observed>> MeasureAsync(IReadOnlyList<GroundTruthUnit> units) =>
-        MigrationGroundTruth.SqlServerAsync(SqlServerAdmin.On(Small), SqlServerAdmin.On(Large), units, SmallRows, LargeRows);
+    private protected override Task<IReadOnlyList<Observed>> MeasureAsync(IReadOnlyList<GroundTruthUnit> units, Func<int, GroundTruthUnit, Task> before) =>
+        MigrationGroundTruth.SqlServerAsync(SqlServerAdmin.On(Small), SqlServerAdmin.On(Large), units, SmallRows, LargeRows, before);
+
+    protected override IDatabaseInspector Inspector => new SqlServerInspector(SqlServerAdmin.On(Small), NullLogger<SqlServerInspector>.Instance);
 
     protected override async Task DropAsync()
     {
@@ -199,7 +219,7 @@ public sealed class PostgresGroundTruthTests(PostgresGroundTruthFixture fixture)
         "RenameTable categories | declared False/True | observed False/AccessExclusiveLock | yes",
         "RenameColumn phone | declared False/True | observed False/AccessExclusiveLock | yes",
         "CreateSequence order_numbers | declared False/ | observed False/none | yes",
-        "AlterColumnType name | declared True/True | observed False/AccessExclusiveLock | no: rewrite declared yes, observed no",
+        "AlterColumnType name | declared False/True | observed False/AccessExclusiveLock | yes",
         "Unknown | declared False/ | observed False/RowExclusiveLock | yes",
         "SetNotNull category_id | declared False/True | observed False/AccessExclusiveLock | yes",
         "SetColumnDefault category_id | declared False/ | observed False/AccessExclusiveLock | yes",
@@ -220,6 +240,22 @@ public sealed class PostgresGroundTruthTests(PostgresGroundTruthFixture fixture)
         "CreateIndex IX_product_categories_name | declared False/True | observed False/ShareLock | yes",
         "AddForeignKey FK_orders_users_shipped_by_id | declared False/True | observed False/ShareRowExclusiveLock | yes",
         "AddForeignKey FK_products_product_categories_category_id | declared False/True | observed False/ShareRowExclusiveLock | yes",
+        "AlterColumnType character varying(20) -> varchar(50) | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType character varying(50) -> varchar(20) | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType character varying(20) -> varchar | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType character varying(20) -> text | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType text -> varchar(100) | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType character varying(20) -> varchar(50) USING | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType numeric(10,2) -> numeric(12,2) | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType numeric(10,2) -> numeric(10,3) | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType numeric(10,2) -> numeric(8,2) | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType numeric(10,2) -> numeric | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType integer -> bigint | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType integer -> integer | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType integer -> text USING | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType timestamp(3) without time zone -> timestamp(6) | declared False/True | observed False/AccessExclusiveLock | yes",
+        "AlterColumnType timestamp(6) without time zone -> timestamp(3) | declared True/True | observed True/AccessExclusiveLock | yes",
+        "AlterColumnType timestamp(3) with time zone -> timestamptz(6) | declared False/True | observed False/AccessExclusiveLock | yes",
     ];
 }
 
@@ -260,13 +296,13 @@ public sealed class SqlServerGroundTruthTests(SqlServerGroundTruthFixture fixtur
         "CreateIndex IX_products_category_id | declared True/True | observed True/S+Sch-S | yes",
         "AddColumn description | declared False/ | observed True/Sch-M | no: rewrite declared no, observed yes",
         "DropConstraint @var3 | declared False/ | observed False/none | yes",
-        "SetNotNull status | declared False/True | observed True/Sch-M | no: rewrite declared no, observed yes",
+        "SetNotNull status | declared True/True | observed True/Sch-M | yes",
         "AddColumn currency | declared False/ | observed False/Sch-M | yes",
         "AddColumn is_gift | declared False/ | observed False/Sch-M | yes",
         "AddColumn priority | declared False/ | observed False/Sch-M | yes",
         "AddColumn shipped_by_id | declared False/ | observed False/Sch-M | yes",
         "DropConstraint @var4 | declared False/ | observed False/none | yes",
-        "SetNotNull quantity | declared False/True | observed True/Sch-M | no: rewrite declared no, observed yes",
+        "SetNotNull quantity | declared True/True | observed True/Sch-M | yes",
         "AddColumn discounted_total | declared False/ | observed False/Sch-M | yes",
         "AddColumn line_total | declared True/True | observed True/Sch-M | yes",
         "AddPrimaryKey PK_product_categories | declared True/True | observed True/Sch-M | yes",
@@ -278,6 +314,17 @@ public sealed class SqlServerGroundTruthTests(SqlServerGroundTruthFixture fixtur
         "CreateIndex IX_product_categories_name | declared True/True | observed True/S+Sch-S | yes",
         "AddForeignKey FK_orders_users_shipped_by_id | declared False/True | observed False/Sch-M | yes",
         "AddForeignKey FK_products_product_categories_category_id | declared False/True | observed False/Sch-M | yes",
+        "AlterColumnType nvarchar(20) -> nvarchar(50) NULL | declared False/True | observed False/Sch-M | yes",
+        "SetNotNull nvarchar(20) -> nvarchar(50) NOT NULL | declared True/True | observed True/Sch-M | yes",
+        "AlterColumnType nvarchar(50) -> nvarchar(20) NULL | declared True/True | observed True/Sch-M | yes",
+        "SetNotNull nvarchar(20) NOT NULL -> nvarchar(50) NOT NULL | declared False/True | observed False/Sch-M | yes",
+        "AlterColumnType nvarchar(20) -> nvarchar(max) NULL | declared True/True | observed True/Sch-M | yes",
+        "AlterColumnType varchar(20) -> varchar(50) NULL | declared False/True | observed False/Sch-M | yes",
+        "AlterColumnType int -> bigint NULL | declared True/True | observed True/Sch-M | yes",
+        "SetNotNull int -> int NOT NULL | declared False/True | observed False/Sch-M | yes",
+        "AlterColumnType int NOT NULL -> int NULL | declared False/True | observed False/Sch-M | yes",
+        "AlterColumnType int -> int NULL | declared False/True | observed False/Sch-M | yes",
+        "AlterColumnType decimal(10, 2) -> decimal(12, 2) NULL | declared True/True | observed False/Sch-M | no: rewrite declared yes, observed no",
     ];
 }
 

@@ -30,7 +30,7 @@ The disagreements are the list the type-change work starts from: they are pinned
 | `RenameTable categories` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
 | `RenameColumn phone` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
 | `CreateSequence order_numbers` | rewrite no, writes no claim (none) | rewrite no, lock none (relfilenode unchanged) | yes |
-| `AlterColumnType name` | rewrite yes, writes yes (table-rewrite) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | no: rewrite declared yes, observed no |
+| `AlterColumnType name` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
 | `Unknown` | rewrite no, writes no claim (none) | rewrite no, lock RowExclusiveLock (relfilenode unchanged) | yes |
 | `SetNotNull category_id` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
 | `SetColumnDefault category_id` | rewrite no, writes no claim (none) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
@@ -51,6 +51,22 @@ The disagreements are the list the type-change work starts from: they are pinned
 | `CreateIndex IX_product_categories_name` | rewrite no, writes yes (index-not-concurrent) | rewrite no, lock ShareLock (relfilenode unchanged) | yes |
 | `AddForeignKey FK_orders_users_shipped_by_id` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock ShareRowExclusiveLock (relfilenode unchanged) | yes |
 | `AddForeignKey FK_products_product_categories_category_id` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock ShareRowExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType character varying(20) -> varchar(50)` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType character varying(50) -> varchar(20)` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType character varying(20) -> varchar` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType character varying(20) -> text` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType text -> varchar(100)` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType character varying(20) -> varchar(50) USING` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType numeric(10,2) -> numeric(12,2)` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType numeric(10,2) -> numeric(10,3)` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType numeric(10,2) -> numeric(8,2)` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType numeric(10,2) -> numeric` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType integer -> bigint` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType integer -> integer` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType integer -> text USING` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType timestamp(3) without time zone -> timestamp(6)` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
+| `AlterColumnType timestamp(6) without time zone -> timestamp(3)` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock AccessExclusiveLock (relfilenode changed) | yes |
+| `AlterColumnType timestamp(3) with time zone -> timestamptz(6)` | rewrite no, writes yes (blocking-lock) | rewrite no, lock AccessExclusiveLock (relfilenode unchanged) | yes |
 
 ## SQL Server
 
@@ -76,27 +92,38 @@ The disagreements are the list the type-change work starts from: they are pinned
 | `Unknown` | rewrite no, writes no claim (none) | rewrite no, lock IX (log 0 B at 1000 rows, 0 B at 100000) | yes |
 | `SetNotNull category_id` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 4292 B at 1000 rows, 2576 B at 100000) | yes |
 | `SetColumnDefault category_id` | rewrite no, writes no claim (none) | rewrite no, lock Sch-M (log 1372 B at 1000 rows, 1372 B at 100000) | yes |
-| `CreateIndex IX_products_category_id` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 33256 B at 1000 rows, 2351708 B at 100000) | yes |
+| `CreateIndex IX_products_category_id` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 33256 B at 1000 rows, 2333008 B at 100000) | yes |
 | `AddColumn description` | rewrite no, writes no claim (none) | rewrite yes, lock Sch-M (log 111028 B at 1000 rows, 10803028 B at 100000) | no: rewrite declared no, observed yes |
 | `DropConstraint @var3` | rewrite no, writes no claim (none) | rewrite no, lock none (log 0 B at 1000 rows, 0 B at 100000) | yes |
-| `SetNotNull status` | rewrite no, writes yes (blocking-lock) | rewrite yes, lock Sch-M (log 145632 B at 1000 rows, 14401632 B at 100000) | no: rewrite declared no, observed yes |
+| `SetNotNull status` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 145632 B at 1000 rows, 14401632 B at 100000) | yes |
 | `AddColumn currency` | rewrite no, writes no claim (none) | rewrite no, lock Sch-M (log 2268 B at 1000 rows, 2268 B at 100000) | yes |
 | `AddColumn is_gift` | rewrite no, writes no claim (none) | rewrite no, lock Sch-M (log 2268 B at 1000 rows, 2268 B at 100000) | yes |
 | `AddColumn priority` | rewrite no, writes no claim (none) | rewrite no, lock Sch-M (log 2296 B at 1000 rows, 2296 B at 100000) | yes |
 | `AddColumn shipped_by_id` | rewrite no, writes no claim (none) | rewrite no, lock Sch-M (log 1076 B at 1000 rows, 1076 B at 100000) | yes |
 | `DropConstraint @var4` | rewrite no, writes no claim (none) | rewrite no, lock none (log 0 B at 1000 rows, 0 B at 100000) | yes |
-| `SetNotNull quantity` | rewrite no, writes yes (blocking-lock) | rewrite yes, lock Sch-M (log 141736 B at 1000 rows, 14001736 B at 100000) | no: rewrite declared no, observed yes |
+| `SetNotNull quantity` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 141736 B at 1000 rows, 14001736 B at 100000) | yes |
 | `AddColumn discounted_total` | rewrite no, writes no claim (none) | rewrite no, lock Sch-M (log 1228 B at 1000 rows, 1228 B at 100000) | yes |
 | `AddColumn line_total` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 149704 B at 1000 rows, 14801704 B at 100000) | yes |
-| `AddPrimaryKey PK_product_categories` | rewrite yes, writes yes (blocking-lock) | rewrite yes, lock Sch-M (log 13912 B at 1000 rows, 577768 B at 100000) | yes |
-| `CreateIndex ix_products_sku` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 42104 B at 1000 rows, 2780704 B at 100000) | yes |
+| `AddPrimaryKey PK_product_categories` | rewrite yes, writes yes (blocking-lock) | rewrite yes, lock Sch-M (log 13912 B at 1000 rows, 577660 B at 100000) | yes |
+| `CreateIndex ix_products_sku` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 42352 B at 1000 rows, 2779604 B at 100000) | yes |
 | `AddCheckConstraint ck_products_price` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock Sch-M (log 1600 B at 1000 rows, 1600 B at 100000) | yes |
 | `CreateIndex ix_orders_open` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 32848 B at 1000 rows, 2376852 B at 100000) | yes |
 | `CreateIndex IX_orders_shipped_by_id` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 31468 B at 1000 rows, 2276288 B at 100000) | yes |
-| `CreateIndex ix_orders_user_created` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 49392 B at 1000 rows, 3362432 B at 100000) | yes |
+| `CreateIndex ix_orders_user_created` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 49392 B at 1000 rows, 3363360 B at 100000) | yes |
 | `CreateIndex IX_product_categories_name` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 11220 B at 1000 rows, 477660 B at 100000) | yes |
 | `AddForeignKey FK_orders_users_shipped_by_id` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock Sch-M (log 2284 B at 1000 rows, 2284 B at 100000) | yes |
 | `AddForeignKey FK_products_product_categories_category_id` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock Sch-M (log 2404 B at 1000 rows, 2404 B at 100000) | yes |
+| `AlterColumnType nvarchar(20) -> nvarchar(50) NULL` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 740 B at 1000 rows, 740 B at 100000) | yes |
+| `SetNotNull nvarchar(20) -> nvarchar(50) NOT NULL` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 141092 B at 1000 rows, 15153104 B at 100000) | yes |
+| `AlterColumnType nvarchar(50) -> nvarchar(20) NULL` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 141092 B at 1000 rows, 15153104 B at 100000) | yes |
+| `SetNotNull nvarchar(20) NOT NULL -> nvarchar(50) NOT NULL` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 740 B at 1000 rows, 740 B at 100000) | yes |
+| `AlterColumnType nvarchar(20) -> nvarchar(max) NULL` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 141660 B at 1000 rows, 15153672 B at 100000) | yes |
+| `AlterColumnType varchar(20) -> varchar(50) NULL` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 740 B at 1000 rows, 740 B at 100000) | yes |
+| `AlterColumnType int -> bigint NULL` | rewrite yes, writes yes (table-rewrite) | rewrite yes, lock Sch-M (log 129584 B at 1000 rows, 12801584 B at 100000) | yes |
+| `SetNotNull int -> int NOT NULL` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 1408 B at 1000 rows, 1408 B at 100000) | yes |
+| `AlterColumnType int NOT NULL -> int NULL` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 596 B at 1000 rows, 596 B at 100000) | yes |
+| `AlterColumnType int -> int NULL` | rewrite no, writes yes (blocking-lock) | rewrite no, lock Sch-M (log 312 B at 1000 rows, 312 B at 100000) | yes |
+| `AlterColumnType decimal(10, 2) -> decimal(12, 2) NULL` | rewrite yes, writes yes (table-rewrite) | rewrite no, lock Sch-M (log 1408 B at 1000 rows, 1408 B at 100000) | no: rewrite declared yes, observed no |
 
 ## Reading the disagreements
 

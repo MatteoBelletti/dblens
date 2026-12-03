@@ -49,5 +49,14 @@ public sealed record MigrationStatement(
     /// <summary>The DEFAULT expression is non-constant (function call), which forces a rewrite.</summary>
     bool HasVolatileDefault,
     /// <summary>The added column is computed from others and stored (PostgreSQL STORED, SQL Server PERSISTED): every row is computed.</summary>
-    bool IsStoredComputed = false
+    bool IsStoredComputed = false,
+    /// <summary>
+    /// The type a column is changed to, as the script writes it. Null when the script does not state one that can be
+    /// compared (a COLLATE clause, a shape the classifier does not read).
+    /// </summary>
+    string? NewType = null,
+    /// <summary>The type change converts with a USING expression: the new values are computed, so every row is rewritten.</summary>
+    bool HasUsing = false,
+    /// <summary>SQL Server restates nullability in ALTER COLUMN: true for NOT NULL, false for NULL, null when the script says nothing.</summary>
+    bool? NewNotNull = null
 );

@@ -8,7 +8,7 @@ using Npgsql;
 namespace DbLens.Tests;
 
 /// <summary>One operation of a script, with the text to run to measure it.</summary>
-internal sealed record GroundTruthUnit(MigrationStatement Statement, string Sql);
+internal sealed record GroundTruthUnit(MigrationStatement Statement, string Sql, string? Label = null);
 
 /// <summary>What an engine did when the statement ran: the table lock it took and whether it touched every row.</summary>
 /// <param name="Rewrite">Null when the measurement is not stable, with the reason in <paramref name="Evidence"/>.</param>
@@ -61,14 +61,15 @@ internal static partial class MigrationGroundTruth
     // What cannot run inside a transaction block, and so is not measured.
     private static readonly Regex PostgresOutsideTransaction = new(@"\bCONCURRENTLY\b|^\s*(?:VACUUM|CREATE\s+DATABASE|DROP\s+DATABASE)\b", RegexOptions.IgnoreCase);
 
-    public static async Task<IReadOnlyList<Observed>> PostgresAsync(string connectionString, IReadOnlyList<GroundTruthUnit> units)
+    public static async Task<IReadOnlyList<Observed>> PostgresAsync(string connectionString, IReadOnlyList<GroundTruthUnit> units, Func<int, GroundTruthUnit, Task> beforeEach)
     {
         await using var conn = new NpgsqlConnection(connectionString);
         await conn.OpenAsync();
         List<Observed> observed = [];
 
-        foreach (var unit in units)
+        foreach (var (unit, at) in units.Select((u, i) => (u, i)))
         {
+            await beforeEach(at, unit);
             if (PostgresOutsideTransaction.IsMatch(unit.Sql))
             {
                 observed.Add(new("-", false, false, null, "cannot run inside a transaction block"));
@@ -129,7 +130,7 @@ internal static partial class MigrationGroundTruth
     private static readonly string[] SqlServerWriteBlockers = ["Sch-M", "S", "X", "SIX", "U"];
 
     public static async Task<IReadOnlyList<Observed>> SqlServerAsync(
-        string smallConnection, string largeConnection, IReadOnlyList<GroundTruthUnit> units, long smallRows, long largeRows)
+        string smallConnection, string largeConnection, IReadOnlyList<GroundTruthUnit> units, long smallRows, long largeRows, Func<int, GroundTruthUnit, Task> beforeEach)
     {
         await using var small = new SqlConnection(smallConnection);
         await using var large = new SqlConnection(largeConnection);
@@ -137,8 +138,9 @@ internal static partial class MigrationGroundTruth
         await large.OpenAsync();
         List<Observed> observed = [];
 
-        foreach (var unit in units)
+        foreach (var (unit, at) in units.Select((u, i) => (u, i)))
         {
+            await beforeEach(at, unit);
             // The first run of a statement on tables nobody has touched yet logs differently from the ones after it (page allocation): it is not counted.
             await Measure(small, unit.Sql);
             await Measure(large, unit.Sql);
@@ -216,11 +218,12 @@ internal sealed record Declared(bool Rewrite, bool? BlocksWrites, string Rules)
     /// PostgreSQL: a table rewrite, which the file of the table shows. SQL Server: writes in proportion to the rows,
     /// which the log shows, so an index build counts as well as a rewrite.
     /// </summary>
-    public static Declared Of(MigrationStatement statement, DatabaseDialect dialect)
+    /// <param name="columns">The columns of the statement's table as the catalog has them just before the statement runs.</param>
+    public static Declared Of(MigrationStatement statement, DatabaseDialect dialect, IReadOnlyList<ColumnDetail>? columns = null)
     {
         Dictionary<(string, string), MigrationTableContext> tables = [];
         if (statement.Table is not null)
-            tables[(statement.Schema ?? "shop", statement.Table)] = new(statement.Schema ?? "shop", statement.Table, 5_000_000, 1_000_000_000, 0);
+            tables[(statement.Schema ?? "shop", statement.Table)] = new(statement.Schema ?? "shop", statement.Table, 5_000_000, 1_000_000_000, 0, columns);
 
         var rules = MigrationSafetyEngine.Analyze([statement], tables, new CheckMigrationSafetyRequest(statement.RawSql, "shop"), dialect)
             .Findings.Where(f => f.RuleId != MigrationRuleIds.Summary).ToList();
