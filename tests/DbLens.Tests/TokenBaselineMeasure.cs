@@ -7,8 +7,8 @@ namespace DbLens.Tests;
 
 /// <summary>
 /// What a model reads: <c>tools/list</c> and the answer of each tool on the demo, in bytes. Not a check of behaviour: it rewrites
-/// <c>docs/roadmap/token-baseline.md</c>, so it runs only when <c>DBLENS_MEASURE=1</c> is set
-/// (<c>DBLENS_MEASURE=1 dotnet test --filter Category=Measure</c>), and CI leaves it out (<c>Category!=Measure</c>). Tokens are bytes / 4, an estimate.
+/// <c>docs/roadmap/token-baseline.md</c>, so it writes it only when <c>DBLENS_MEASURE=1</c> is
+/// set (<c>DBLENS_MEASURE=1 dotnet test --filter Category=Measure</c>); it measures either way, and CI leaves it out (<c>Category!=Measure</c>). Tokens are bytes / 4, an estimate.
 /// </summary>
 public sealed class TokenBaselineMeasure
 {
@@ -58,7 +58,6 @@ public sealed class TokenBaselineMeasure
     [Trait("Category", "Measure")]
     public async Task WriteTheBaseline()
     {
-        Skip.If(Environment.GetEnvironmentVariable("DBLENS_MEASURE") != "1", "Set DBLENS_MEASURE=1 to measure and rewrite docs/roadmap/token-baseline.md.");
         Skip.If(!await TestConnections.IsReachableAsync(Core.Models.DatabaseDialect.PostgreSql), TestSkip.Reason);
         var root = Root();
         var settings = new Dictionary<string, string?>
@@ -112,7 +111,8 @@ public sealed class TokenBaselineMeasure
         var existing = File.Exists(path) ? File.ReadAllText(path) : "# Token baseline\n\n";
         var from = existing.IndexOf(Start, StringComparison.Ordinal);
         var to = existing.IndexOf(End, StringComparison.Ordinal);
-        File.WriteAllText(path, from >= 0 && to > from ? existing[..from] + generated + existing[(to + End.Length + 1)..] : existing.TrimEnd() + "\n\n" + generated);
+        if (Environment.GetEnvironmentVariable("DBLENS_MEASURE") == "1")
+            File.WriteAllText(path, from >= 0 && to > from ? existing[..from] + generated + existing[(to + End.Length + 1)..] : existing.TrimEnd() + "\n\n" + generated);
         answers.Where(a => a.Error).Select(a => a.Tool).Should().BeEmpty("every call of the measure must be one that works on the demo");
     }
 }
