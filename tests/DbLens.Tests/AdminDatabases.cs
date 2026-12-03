@@ -97,9 +97,11 @@ internal static partial class SqlServerAdmin
     /// <summary>A script `dotnet ef` writes for SQL Server: batches separated by GO lines.</summary>
     public static async Task ExecuteScriptAsync(string connectionString, string script)
     {
-        foreach (var batch in GoLine().Split(script).Where(b => !string.IsNullOrWhiteSpace(b)))
+        foreach (var batch in Batches(script))
             await ExecuteAsync(connectionString, batch);
     }
+
+    public static IEnumerable<string> Batches(string script) => GoLine().Split(script).Where(b => !string.IsNullOrWhiteSpace(b));
 
     [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex GoLine();
