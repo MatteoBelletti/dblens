@@ -6,7 +6,7 @@ namespace DbLens.Tests;
 
 public sealed class PingToolTests
 {
-    private static PingTool Tool() => new(new StubServices(() => new StubInspector()), new StubFactory(() => new StubInspector()));
+    private static PingTool Tool() => new(new StubServices(), new StubFactory(() => new StubInspector()));
 
     [Fact]
     public async Task Ping_EchoesTheMessage_AndReportsTheDatabaseVersion()

@@ -47,27 +47,17 @@ internal class StubInspector : IDatabaseInspector
     public Task<AnalyzeTableHygieneResult> AnalyzeTableHygieneAsync(AnalyzeTableHygieneRequest request, CancellationToken ct = default) => throw new NotSupportedException();
 }
 
-/// <summary>Resolves the configured inspectors as the real DI container does: by dialect key.</summary>
-internal sealed class StubServices(Func<IDatabaseInspector> inspector, Action<DatabaseDialect>? onResolve = null)
-    : IServiceProvider, IKeyedServiceProvider
+/// <summary>The services a tool asks for: the databases the server is configured for. Both dialects answer, as with the demo fallback on.</summary>
+internal sealed class StubServices : IServiceProvider
 {
-    // Both dialects answer, as with the demo fallback on: the stub inspector stands in for either.
     public object? GetService(Type serviceType) =>
         serviceType == typeof(ConfiguredDatabases)
             ? new ConfiguredDatabases(new ConfigurationBuilder()
                 .AddInMemoryCollection([new("DbLens:DemoFallback", "true")]).Build())
             : null;
-
-    public object? GetKeyedService(Type serviceType, object? serviceKey) => GetRequiredKeyedService(serviceType, serviceKey);
-
-    public object GetRequiredKeyedService(Type serviceType, object? serviceKey)
-    {
-        if (serviceKey is DatabaseDialect d) onResolve?.Invoke(d);
-        return inspector();
-    }
 }
 
-/// <summary>Builds the inspector for a caller-supplied connection string.</summary>
+/// <summary>Builds the inspector of every call, from the connection string the call reached.</summary>
 internal sealed class StubFactory(Func<IDatabaseInspector> inspector, Action<DatabaseDialect, string>? onCreate = null)
     : IDatabaseInspectorFactory
 {

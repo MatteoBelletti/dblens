@@ -44,10 +44,9 @@ public sealed class GetTableDetailsToolTests
 
     private static GetTableDetailsTool MakeTool(
         Func<TableDetailsRequest, TableDetailsResult>? handler = null,
-        Action<DatabaseDialect>? onKeyedResolve = null,
         Action<DatabaseDialect, string>? onFactoryCreate = null) =>
         new(
-            Services(handler ?? (_ => MakeResult()), onKeyedResolve),
+            new StubServices(),
             Factory(handler ?? (_ => MakeResult()), onFactoryCreate));
 
     // --- input validation ---
@@ -115,58 +114,6 @@ public sealed class GetTableDetailsToolTests
         captured!.DefaultSchema.Should().BeNull();
     }
 
-    // --- dialect routing ---
-
-    [Fact]
-    public async Task GetTableDetails_DefaultDialect_IsPostgreSql()
-    {
-        DatabaseDialect? resolved = null;
-        var tool = MakeTool(onKeyedResolve: d => resolved = d);
-
-        await tool.GetTableDetails(["users"]);
-
-        resolved.Should().Be(DatabaseDialect.PostgreSql);
-    }
-
-    [Fact]
-    public async Task GetTableDetails_SqlServerDialect_ResolvesCorrectInspector()
-    {
-        DatabaseDialect? resolved = null;
-        var tool = MakeTool(onKeyedResolve: d => resolved = d);
-
-        await tool.GetTableDetails(["users"], dialect: DatabaseDialect.SqlServer);
-
-        resolved.Should().Be(DatabaseDialect.SqlServer);
-    }
-
-    // --- connection string routing ---
-
-    [Fact]
-    public async Task GetTableDetails_NoConnectionString_UsesKeyedService()
-    {
-        var usedKeyed = false;
-        var usedFactory = false;
-        var tool = MakeTool(
-            onKeyedResolve: _ => usedKeyed = true,
-            onFactoryCreate: (_, _) => usedFactory = true);
-
-        await tool.GetTableDetails(["users"]);
-
-        usedKeyed.Should().BeTrue();
-        usedFactory.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task GetTableDetails_WithConnectionString_UsesFactory()
-    {
-        var usedFactory = false;
-        var tool = MakeTool(onFactoryCreate: (_, _) => usedFactory = true);
-
-        await tool.GetTableDetails(["users"], connectionString: "Host=custom;Database=mydb");
-
-        usedFactory.Should().BeTrue();
-    }
-
     // --- notFound propagation ---
 
     [Fact]
@@ -202,9 +149,6 @@ public sealed class GetTableDetailsToolTests
     }
 
     // --- stubs ---
-
-    private static StubServices Services(Func<TableDetailsRequest, TableDetailsResult> handler, Action<DatabaseDialect>? onResolve = null) =>
-        new(() => new Handled(handler), onResolve);
 
     private static StubFactory Factory(Func<TableDetailsRequest, TableDetailsResult> handler, Action<DatabaseDialect, string>? onCreate = null) =>
         new(() => new Handled(handler), onCreate);
