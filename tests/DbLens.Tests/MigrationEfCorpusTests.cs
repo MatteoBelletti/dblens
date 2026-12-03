@@ -209,13 +209,20 @@ public sealed class MigrationEfCorpusTests
         statements.Select(s => s.Kind).Should().Equal(Unknown, MigrationOperationKind.DropColumn);
     }
 
-    [Fact]
-    public void ABlankLineInsideAStatement_IsNotWhereItEnds()
-    {
-        var script = "SELECT\n\n  1 AS 'a\n\nDROP TABLE x'; CREATE TABLE t (\n  a int,\n\n  DROP int\n);";
+    [Theory]
+    [InlineData("ALTER TABLE t\n\nDROP COLUMN x;", MigrationOperationKind.DropColumn)]
+    [InlineData("ALTER TABLE t ADD a int,\n\n  DROP COLUMN b;", MigrationOperationKind.AddColumn)]
+    [InlineData("ALTER TABLE shop.orders\n\n  ALTER COLUMN total TYPE bigint;", MigrationOperationKind.AlterColumnType)]
+    [InlineData("CREATE TABLE t (\n  a int,\n\n  DROP int\n);", MigrationOperationKind.CreateTable)]
+    public void ABlankLineInsideADdlStatement_IsNotWhereItEnds(string script, MigrationOperationKind first) =>
+        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).First().Kind.Should().Be(first);
 
-        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Select(s => s.Kind)
-            .Should().Equal(Unknown, MigrationOperationKind.CreateTable);
+    [Fact]
+    public void ABlankLineInsideAStringOrParentheses_IsNotWhereADataChangeEnds()
+    {
+        var script = "UPDATE t SET a = 'x\n\nDROP TABLE y' WHERE b IN (1,\n\nDROP);";
+
+        DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Should().ContainSingle().Which.Kind.Should().Be(Unknown);
     }
 
     [Theory]

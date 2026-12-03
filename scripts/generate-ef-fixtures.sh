@@ -20,6 +20,7 @@ sample="$root/samples/DemoShop.EfCore"
 fixtures="$root/tests/DbLens.Tests/Fixtures/EfSnapshots"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+command -v python3 > /dev/null || { echo "python3 is needed to add the hand-written Sql() to the EfOperations migration" >&2; exit 1; }
 
 # The hand-kept drift of the demo's shop schema, read before anything is rewritten.
 declare -A drift
@@ -71,11 +72,12 @@ for major in "${majors[@]}"; do
     python3 - "$operations" <<'PY'
 import sys
 path = sys.argv[1]
+import re
 text = open(path, encoding="utf-8-sig").read()
-marker = "protected override void Up(MigrationBuilder migrationBuilder)\n        {\n"
-assert marker in text, "Up not found"
-text = text.replace(marker, marker + '            migrationBuilder.Sql("UPDATE shop.orders SET status = \'new\' WHERE status IS NULL");\n', 1)
-open(path, "w", encoding="utf-8").write(text)
+text, count = re.subn(r"(protected override void Up\(MigrationBuilder migrationBuilder\)\s*\{)",
+                      r"""\1\n            migrationBuilder.Sql("UPDATE shop.orders SET status = 'new' WHERE status IS NULL");""", text, count=1)
+assert count == 1, "Up not found in the scaffolded migration"
+open(path, "w", encoding="utf-8-sig").write(text)
 PY
     build -p:ShopStage=3
     migrate script DropUserDateOfBirth EfOperations --output "$out/EfOperations.sql" > /dev/null

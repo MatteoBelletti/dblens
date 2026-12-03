@@ -203,13 +203,18 @@ public static class DdlClassifier
                     .Where(s => s.Length > 0));
     }
 
-    // EF writes migrationBuilder.Sql(...) as it was given, and a string without its own semicolon runs into the next
-    // operation, which it is separated from by a blank line. Cut there so the operation behind it is classified too.
+    // EF writes migrationBuilder.Sql(...) as it was given, and a data change without its own semicolon runs into the next
+    // operation, which it is separated from by a blank line. Cut there so the operation behind it is classified too. Only
+    // a data change is cut: a blank line inside an ALTER TABLE or a CREATE is the author's, and cutting it would hide the action.
+    private static readonly Regex DataChangeRx = new(@"^\s*(?:UPDATE|DELETE|INSERT)\b", Opts);
+
     private static readonly Regex RunTogetherRx =
         new(@"\r?\n[ \t]*\r?\n(?=[ \t]*(?:ALTER|CREATE|DROP|TRUNCATE|UPDATE|DELETE|INSERT)\b)", Opts);
 
     private static IEnumerable<string> SplitRunTogether(string statement, DatabaseDialect dialect)
     {
+        if (!DataChangeRx.IsMatch(statement)) return [statement];
+
         List<string> parts = [];
         var current = new System.Text.StringBuilder();
         var depth = 0;
