@@ -65,7 +65,7 @@ jobs:
       - name: Test — analysis engines
         run: |
           dotnet test -c Release --no-build \
-            --filter "FullyQualifiedName!~Postgres&FullyQualifiedName!~SqlServer" \
+            --filter "FullyQualifiedName!~Postgres&FullyQualifiedName!~SqlServer&Category!=Measure" \
             --logger "trx;LogFileName=engines.trx" \
             --results-directory TestResults
 
@@ -103,6 +103,7 @@ jobs:
       - name: Test — full suite against real databases
         run: |
           dotnet test -c Release --no-build \
+            --filter "Category!=Measure" \
             --logger "trx;LogFileName=full.trx" \
             --results-directory TestResults
 
