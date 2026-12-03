@@ -168,7 +168,7 @@ Probes are dblens's own SQL and skip layer 3, never layers 1 and 2.
   one is unreachable: `[SkippableFact]` + `Skip.If(ShouldSkip, TestSkip.Reason)`, never
   `if (ShouldSkip) return;`. CI fails on any skipped test.
 - Test connection strings come from `DBLENS_TEST_PG_CONNECTION` / `DBLENS_TEST_SS_CONNECTION` (the
-  read-only `dblens_reader`) and `DBLENS_TEST_*_ADMIN_CONNECTION` (setup and refusal tests only), with
+  read-only `dblens_reader`) and `DBLENS_TEST_*_ADMIN_CONNECTION` (setup, refusal tests and the ground-truth bench, which creates and drops its own scratch databases — point it at a disposable server only), with
   hardcoded fallbacks.
 - Integration tests that count rows must not touch `orders` on SQL Server: `COUNT(*)` is answered by
   scanning `idx_orders_status`, which the unused-index test needs unscanned.

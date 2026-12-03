@@ -17,6 +17,8 @@ public abstract class GroundTruthFixture : IAsyncLifetime
 
     public bool IsReachable { get; protected set; }
 
+    private bool _built;
+
     internal IReadOnlyList<GroundTruthRow> Rows { get; private set; } = [];
 
     protected abstract Task<bool> BuildAsync();
@@ -29,7 +31,7 @@ public abstract class GroundTruthFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        if (!await BuildAsync()) return;
+        if (!(_built = await BuildAsync())) return;
 
         var script = Script(Provider, "EfOperations");
         var statements = DdlClassifier.Classify(script, Dialect);
@@ -42,7 +44,7 @@ public abstract class GroundTruthFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        if (IsReachable || Rows.Count == 0) await DropAsync();
+        if (_built) await DropAsync();
     }
 }
 
@@ -168,6 +170,7 @@ public abstract class GroundTruthTestsBase(GroundTruthFixture fixture)
     public void TheTable_IsWrittenWhenAsked()
     {
         Skip.IfNot(Fixture.IsReachable, TestSkip.Reason);
+        Fixture.Rows.Should().NotBeEmpty();
         if (Environment.GetEnvironmentVariable("DBLENS_MEASURE") != "1" || Environment.GetEnvironmentVariable("DBLENS_GROUND_TRUTH_FILE") is not { } file) return;
 
         File.AppendAllLines(file,

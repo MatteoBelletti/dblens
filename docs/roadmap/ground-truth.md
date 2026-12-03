@@ -97,3 +97,8 @@ The disagreements are the list the type-change work starts from: they are pinned
 | `CreateIndex IX_product_categories_name` | rewrite yes, writes yes (index-not-concurrent) | rewrite yes, lock S+Sch-S (log 11220 B at 1000 rows, 477660 B at 100000) | yes |
 | `AddForeignKey FK_orders_users_shipped_by_id` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock Sch-M (log 2284 B at 1000 rows, 2284 B at 100000) | yes |
 | `AddForeignKey FK_products_product_categories_category_id` | rewrite no, writes yes (validated-constraint-scan) | rewrite no, lock Sch-M (log 2404 B at 1000 rows, 2404 B at 100000) | yes |
+
+## Reading the disagreements
+
+- On SQL Server, `ALTER COLUMN ... NOT NULL` that restates a different type (`SetNotNull status`, `SetNotNull quantity`) is classified `SetNotNull`, while PostgreSQL's `ALTER COLUMN ... TYPE` for the same EF operation is `AlterColumnType`. The measured rewrite is real; the defect to fix is the classification, which only the catalog can settle (is the restated type the column's current type?). That is the type-change phase.
+- The declared side reads only what the engine's findings say. A primary key or a unique constraint on SQL Server counts as a declared index build because the blocking-lock finding says "unique index over the whole table"; no rule other than that text claims it.

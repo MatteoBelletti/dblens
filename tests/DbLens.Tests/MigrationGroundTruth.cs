@@ -53,9 +53,6 @@ internal static partial class MigrationGroundTruth
     [GeneratedRegex(@"^\s*(?:BEGIN\s+TRANSACTION|COMMIT)\s*;?\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex TransactionControl();
 
-    [GeneratedRegex(@"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase)]
-    private static partial Regex GoLine();
-
     // ── PostgreSQL ────────────────────────────────────────────────────────────
 
     private static readonly string[] PostgresModes =
@@ -202,7 +199,7 @@ internal static partial class MigrationGroundTruth
 
     private static async Task RunBatches(SqlConnection conn, SqlTransaction? tx, string sql)
     {
-        foreach (var batch in GoLine().Split(sql).Where(b => !string.IsNullOrWhiteSpace(b)))
+        foreach (var batch in SqlServerAdmin.Batches(sql))
         {
             await using var cmd = new SqlCommand(batch, conn, tx) { CommandTimeout = 300 };
             await cmd.ExecuteNonQueryAsync();
@@ -226,13 +223,14 @@ internal sealed record Declared(bool Rewrite, bool? BlocksWrites, string Rules)
             tables[(statement.Schema ?? "shop", statement.Table)] = new(statement.Schema ?? "shop", statement.Table, 5_000_000, 1_000_000_000, 0);
 
         var rules = MigrationSafetyEngine.Analyze([statement], tables, new CheckMigrationSafetyRequest(statement.RawSql, "shop"), dialect)
-            .Findings.Where(f => f.RuleId != MigrationRuleIds.Summary).Select(f => f.RuleId).ToList();
+            .Findings.Where(f => f.RuleId != MigrationRuleIds.Summary).ToList();
+        var ids = rules.Select(f => f.RuleId).ToList();
 
         // A rule that says the statement holds a lock while it works claims writes are blocked; the others (a drop, an unrecognized statement) claim nothing about locks.
-        // A primary key or a unique constraint builds an index over the whole table, which the rule says in its text.
-        var rewrites = rules.Contains(MigrationRuleIds.TableRewrite)
-            || (dialect == DatabaseDialect.SqlServer && (rules.Contains(MigrationRuleIds.IndexNotConcurrent) || statement.Kind is MigrationOperationKind.AddPrimaryKey or MigrationOperationKind.AddUniqueConstraint));
-        return new(rewrites, rules.Any(Locking.Contains) ? true : null, rules.Count == 0 ? "none" : string.Join("+", rules.Select(r => r["migration-".Length..])));
+        // A primary key or a unique constraint builds an index over the whole table; the lock rule says so in its text, and only that text is read here.
+        var rewrites = ids.Contains(MigrationRuleIds.TableRewrite)
+            || (dialect == DatabaseDialect.SqlServer && (ids.Contains(MigrationRuleIds.IndexNotConcurrent) || rules.Any(f => f.Description.Contains("index over the whole table", StringComparison.Ordinal))));
+        return new(rewrites, ids.Any(Locking.Contains) ? true : null, ids.Count == 0 ? "none" : string.Join("+", ids.Select(r => r["migration-".Length..])));
     }
 }
 
