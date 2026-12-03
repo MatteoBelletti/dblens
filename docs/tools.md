@@ -231,6 +231,8 @@ every `RESTRICT` key, which is checked at once.
 | `migration-data-backfill` | High / Medium / Low | An `UPDATE` or `DELETE` of rows in the migration's transaction: High with no `WHERE` on a large table, Medium with one, Low on a small or unknown one. It says to batch the change outside the migration |
 | `migration-summary` | Info | Always exactly one |
 
+A script that opens its own transaction (EF Core's does) holds every lock until `COMMIT`, so when it has a High or Critical locking finding and more than one statement, a caveat says that writers wait from the first blocking statement to the end of the script, not for that one statement ([case study](case-study.md)).
+
 For an EF Core migration, pass the script `dotnet ef migrations script` writes — the command
 `compare_ef_model` gives — without `--idempotent`: the idempotent script wraps every statement in a
 `DO` block (PostgreSQL) or `IF NOT EXISTS` (SQL Server), which this tool does not see into. In the

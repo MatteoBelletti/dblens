@@ -368,4 +368,19 @@ public sealed class MigrationSafetyTests
 
         result.Disclaimer.Should().Contain("not the same as safe");
     }
+
+    // Found by the case study (docs/case-study.md): EF runs a migration in one transaction, and the writers of a table waited for the
+    // whole script (22 s), not for the statement that locked it (4 s).
+    [Theory]
+    [InlineData("START TRANSACTION;\nALTER TABLE users ALTER COLUMN name TYPE integer USING name::int;\nALTER TABLE users DROP COLUMN pad;\nCOMMIT;", true)]
+    [InlineData("BEGIN;\nALTER TABLE users ALTER COLUMN name TYPE integer USING name::int;\nALTER TABLE users DROP COLUMN pad;\nCOMMIT;", true)]
+    [InlineData("ALTER TABLE users ALTER COLUMN name TYPE integer USING name::int;\nALTER TABLE users DROP COLUMN pad;", false)]
+    // A BEGIN inside a function body is not a transaction.
+    [InlineData("DO $EF$\nBEGIN\n    PERFORM 1;\nEND $EF$;\nALTER TABLE users ALTER COLUMN name TYPE integer USING name::int;\nALTER TABLE users DROP COLUMN pad;", false)]
+    // One statement: nothing is held longer than it runs.
+    [InlineData("START TRANSACTION;\nALTER TABLE users ALTER COLUMN name TYPE integer USING name::int;\nCOMMIT;", false)]
+    // Nothing that blocks writers.
+    [InlineData("START TRANSACTION;\nALTER TABLE users DROP COLUMN pad;\nALTER TABLE users DROP COLUMN pad2;\nCOMMIT;", false)]
+    public void AScriptInATransaction_SaysItsLocksLastToTheEnd(string ddl, bool caveat) =>
+        Analyze(ddl).Caveats.Any(c => c.Contains("held until the script commits")).Should().Be(caveat);
 }

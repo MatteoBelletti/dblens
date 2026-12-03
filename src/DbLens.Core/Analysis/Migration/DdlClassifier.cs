@@ -205,6 +205,13 @@ public static class DdlClassifier
         new(@"\bDEFAULT\s+(?!NULL\b)(?!CAST\s*\(\s*(?:N?'[^']*'|[-+]?\d[\d.]*)\s+AS\b)" +
             @"(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|NEXT\s+VALUE\s+FOR\b)", Opts);
 
+    private static readonly Regex TransactionStartRx =
+        new(@"^\s*(?:BEGIN(?:\s+(?:TRAN|TRANSACTION|WORK))?|START\s+TRANSACTION)\s*$", Opts);
+
+    /// <summary>The script opens a transaction itself (EF Core wraps its migrations in one), so what it locks stays locked until it commits.</summary>
+    public static bool OpensTransaction(string ddl, DatabaseDialect dialect) =>
+        Statements(ddl, dialect).Any(s => TransactionStartRx.IsMatch(s));
+
     public static IReadOnlyList<MigrationStatement> Classify(string ddl, DatabaseDialect dialect)
     {
         List<string> statements = [.. Statements(ddl, dialect).Where(s => !TransactionControlRx.IsMatch(s))];
