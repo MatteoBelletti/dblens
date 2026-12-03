@@ -80,6 +80,12 @@ GO
 ALTER TABLE [shop].[orders] ADD [currency] nvarchar(3) NOT NULL DEFAULT N'EUR';
 GO
 
+ALTER TABLE [shop].[orders] ADD [is_gift] bit NOT NULL DEFAULT CAST(0 AS bit);
+GO
+
+ALTER TABLE [shop].[orders] ADD [priority] bigint NOT NULL DEFAULT CAST(0 AS bigint);
+GO
+
 ALTER TABLE [shop].[orders] ADD [shipped_by_id] bigint NULL;
 GO
 
@@ -126,7 +132,7 @@ ALTER TABLE [shop].[products] ADD CONSTRAINT [FK_products_product_categories_cat
 GO
 
 INSERT INTO [shop].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-VALUES (N'20261203003934_EfOperations', N'8.0.34');
+VALUES (N'20261203010447_EfOperations', N'8.0.34');
 GO
 
 COMMIT;

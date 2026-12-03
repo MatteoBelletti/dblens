@@ -35,6 +35,10 @@ ALTER TABLE shop.orders ALTER COLUMN status TYPE character varying(10);
 
 ALTER TABLE shop.orders ADD currency character varying(3) NOT NULL DEFAULT 'EUR';
 
+ALTER TABLE shop.orders ADD is_gift boolean NOT NULL DEFAULT FALSE;
+
+ALTER TABLE shop.orders ADD priority bigint NOT NULL DEFAULT 0;
+
 ALTER TABLE shop.orders ADD shipped_by_id bigint;
 
 ALTER TABLE shop.order_items ALTER COLUMN quantity TYPE bigint;
@@ -60,7 +64,7 @@ ALTER TABLE shop.orders ADD CONSTRAINT "FK_orders_users_shipped_by_id" FOREIGN K
 ALTER TABLE shop.products ADD CONSTRAINT "FK_products_product_categories_category_id" FOREIGN KEY (category_id) REFERENCES shop.product_categories (id) ON DELETE CASCADE;
 
 INSERT INTO shop."__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-VALUES ('20261203005004_EfOperations', '9.0.23');
+VALUES ('20261203010512_EfOperations', '9.0.23');
 
 COMMIT;
 

@@ -65,6 +65,8 @@ public sealed class Order
     public DateTimeOffset CreatedAt { get; set; }
 #if SHOP_STAGE3
     public string Currency { get; set; } = "EUR";
+    public long Priority { get; set; }
+    public bool IsGift { get; set; }
     public long? ShippedById { get; set; }
     public User? ShippedBy { get; set; }
 #endif
@@ -194,6 +196,8 @@ public abstract class ShopContext(DbContextOptions options) : DbContext(options)
 #if SHOP_STAGE3
             b.Property(o => o.Status).HasMaxLength(10);
             b.Property(o => o.Currency).HasMaxLength(3).HasDefaultValue("EUR");
+            b.Property(o => o.Priority).HasDefaultValue(0L);
+            b.Property(o => o.IsGift).HasDefaultValue(false);
             b.HasIndex(o => o.Total).HasDatabaseName("ix_orders_open").HasFilter("total > 0");
             b.HasIndex(o => new { o.UserId, o.CreatedAt }).HasDatabaseName("ix_orders_user_created");
             b.HasOne(o => o.ShippedBy).WithMany().HasForeignKey(o => o.ShippedById).OnDelete(DeleteBehavior.Restrict);

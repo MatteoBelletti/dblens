@@ -175,9 +175,13 @@ public static class DdlClassifier
     private static readonly Regex NotNullRx =
         new(@"\bNOT\s+NULL\b", Opts);
 
-    /// <summary>A default containing a call is evaluated per row and forces a table rewrite.</summary>
+    /// <summary>
+    /// A default containing a call is evaluated per row and forces a table rewrite. EF writes the constant of a
+    /// SQL Server numeric or bit column as CAST(0 AS bigint): a conversion of a literal is still a constant.
+    /// </summary>
     private static readonly Regex VolatileDefaultRx =
-        new(@"\bDEFAULT\s+(?!NULL\b)(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|NEXT\s+VALUE\s+FOR\b)", Opts);
+        new(@"\bDEFAULT\s+(?!NULL\b)(?!CAST\s*\(\s*(?:N?'[^']*'|[-+]?\d[\d.]*)\s+AS\b)" +
+            @"(?:[A-Za-z_][A-Za-z0-9_]*\s*\(|NEXT\s+VALUE\s+FOR\b)", Opts);
 
     public static IReadOnlyList<MigrationStatement> Classify(string ddl, DatabaseDialect dialect)
     {

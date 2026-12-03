@@ -45,6 +45,8 @@ public sealed class MigrationEfCorpusTests
         Op(MigrationOperationKind.AddColumn, "products", "description"),
         Op(MigrationOperationKind.AlterColumnType, "orders", "status"),
         Op(MigrationOperationKind.AddColumn, "orders", "currency"),
+        Op(MigrationOperationKind.AddColumn, "orders", "is_gift"),
+        Op(MigrationOperationKind.AddColumn, "orders", "priority"),
         Op(MigrationOperationKind.AddColumn, "orders", "shipped_by_id"),
         Op(MigrationOperationKind.AlterColumnType, "order_items", "quantity"),
         Op(MigrationOperationKind.AddColumn, "order_items", "line_total"),
@@ -91,6 +93,8 @@ public sealed class MigrationEfCorpusTests
         Op(MigrationOperationKind.DropConstraint, "orders", "@var"),
         Op(MigrationOperationKind.SetNotNull, "orders", "status"),
         Op(MigrationOperationKind.AddColumn, "orders", "currency"),
+        Op(MigrationOperationKind.AddColumn, "orders", "is_gift"),
+        Op(MigrationOperationKind.AddColumn, "orders", "priority"),
         Op(MigrationOperationKind.AddColumn, "orders", "shipped_by_id"),
         Op(MigrationOperationKind.DropConstraint, "order_items", "@var"),
         Op(MigrationOperationKind.SetNotNull, "order_items", "quantity"),
@@ -233,6 +237,14 @@ public sealed class MigrationEfCorpusTests
 
         DdlClassifier.Classify(script, DatabaseDialect.PostgreSql).Should().ContainSingle().Which.Kind.Should().Be(Unknown);
     }
+
+    [Theory]
+    [InlineData("ALTER TABLE [dbo].[t] ADD [c] bigint NOT NULL DEFAULT CAST(0 AS bigint)", false)]
+    [InlineData("ALTER TABLE [dbo].[t] ADD [c] nvarchar(3) NOT NULL DEFAULT CAST(N'EUR' AS nvarchar(3))", false)]
+    [InlineData("ALTER TABLE [dbo].[t] ADD [c] date NOT NULL DEFAULT CAST(GETDATE() AS date)", true)]
+    [InlineData("ALTER TABLE [dbo].[t] ADD [c] uniqueidentifier NOT NULL DEFAULT NEWID()", true)]
+    public void AConversionOfALiteralIsAConstantDefault_AnyOtherCallIsNot(string sql, bool volatileDefault) =>
+        DdlClassifier.Classify(sql, DatabaseDialect.SqlServer).Should().ContainSingle().Which.HasVolatileDefault.Should().Be(volatileDefault);
 
     [Theory]
     [InlineData("ALTER TABLE [dbo].[t] ADD DEFAULT 0 FOR [c]", "c")]

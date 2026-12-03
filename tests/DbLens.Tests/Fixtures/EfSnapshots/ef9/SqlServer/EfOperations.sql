@@ -61,6 +61,10 @@ ALTER TABLE [shop].[orders] ALTER COLUMN [status] nvarchar(10) NOT NULL;
 
 ALTER TABLE [shop].[orders] ADD [currency] nvarchar(3) NOT NULL DEFAULT N'EUR';
 
+ALTER TABLE [shop].[orders] ADD [is_gift] bit NOT NULL DEFAULT CAST(0 AS bit);
+
+ALTER TABLE [shop].[orders] ADD [priority] bigint NOT NULL DEFAULT CAST(0 AS bigint);
+
 ALTER TABLE [shop].[orders] ADD [shipped_by_id] bigint NULL;
 
 DECLARE @var4 sysname;
@@ -94,7 +98,7 @@ ALTER TABLE [shop].[orders] ADD CONSTRAINT [FK_orders_users_shipped_by_id] FOREI
 ALTER TABLE [shop].[products] ADD CONSTRAINT [FK_products_product_categories_category_id] FOREIGN KEY ([category_id]) REFERENCES [shop].[product_categories] ([id]) ON DELETE CASCADE;
 
 INSERT INTO [shop].[__EFMigrationsHistory] ([MigrationId], [ProductVersion])
-VALUES (N'20261203005029_EfOperations', N'9.0.23');
+VALUES (N'20261203010535_EfOperations', N'9.0.23');
 
 COMMIT;
 GO
