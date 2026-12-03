@@ -151,7 +151,8 @@ covers index usage, fragmentation and Query Store.
 `query_with_receipt` returns what the query selects, so it is a different contract from the rest of
 dblens. It is disabled unless the server is started with `DbLens:AllowQueryResults=true` (in
 `appsettings.json`, or the environment variable `DbLens__AllowQueryResults=true`). It is a server
-setting on purpose: a model cannot turn it on.
+setting on purpose: a model cannot turn it on. Without it the tool is not even listed, so a model does not read its
+description and parameters; the tool refuses a call as well, for a host that builds it by hand.
 
 When enabled:
 

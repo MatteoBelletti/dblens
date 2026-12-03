@@ -112,7 +112,7 @@ The two above, and the rest of what dblens can tell about a database:
 | `analyze_table_hygiene` | Which columns does nobody fill, and which tables lack or neglect their creation and update dates? |
 | `find_hot_queries` | Which queries weigh most — and which joins multiply rows? Found from the engine's own statistics |
 | `explain_query` | Why is this query slow? |
-| `query_with_receipt` | What is the figure, and what is the proof? *(off unless the operator enables it)* |
+| `query_with_receipt` | What is the figure, and what is the proof? *(not listed unless the operator enables it)* |
 | `certify_query`, `list_certified_queries` | Remember the queries the user confirmed as right |
 
 Full parameters, rules and limits: **[docs/tools.md](https://github.com/MatteoBelletti/dblens/blob/master/docs/tools.md)**.
@@ -184,7 +184,7 @@ claude mcp add dblens -- dotnet run --project /path/to/dblens/src/DbLens.Mcp
 | `ConnectionStrings:PostgreSql` | `ConnectionStrings__PostgreSql` | none: a call without `connectionString` is an error |
 | `ConnectionStrings:SqlServer` | `ConnectionStrings__SqlServer` | none: a call without `connectionString` is an error |
 | `DbLens:DemoFallback` | `DbLens__DemoFallback` | `false` — `true` uses the demo database for a dialect with no connection string; `dotnet run` and `make` turn it on |
-| `DbLens:AllowQueryResults` | `DbLens__AllowQueryResults` | `false` — enables `query_with_receipt` |
+| `DbLens:AllowQueryResults` | `DbLens__AllowQueryResults` | `false` — lists and enables `query_with_receipt`; without it the tool is not in `tools/list` and the model never reads its description |
 | `DbLens:AllowWriteCapableLogin` | `DbLens__AllowWriteCapableLogin` | `false` — skips the read-only-login check on remote servers too; disposable databases only |
 | `DbLens:ReadOnlyLoginOnLocalhost` | `DbLens__ReadOnlyLoginOnLocalhost` | `false` — applies the check to a local server as well, for dblens installed on a real database server |
 | `DbLens:ConnectionsPath` | `DbLens__ConnectionsPath` | `dblens/connections` under the local application-data folder — connections saved under a name, one `<name>.conn` each (dialect, then connection string), for the `connection` parameter |

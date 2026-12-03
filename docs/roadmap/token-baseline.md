@@ -42,18 +42,18 @@ Total 28464 bytes, about 7116 tokens, every session.
 | `analyze_fragmentation` | 2120 | 530 | 0 | 0.0% | 140 |
 | `analyze_denormalization` | 10451 | 2612 | 0 | 0.0% | 140 |
 | `analyze_table_hygiene` | 3693 | 923 | 0 | 0.0% | 140 |
-| `build_glossary` | 10828 | 2707 | 0 | 0.0% | 140 |
+| `build_glossary` | 10829 | 2707 | 0 | 0.0% | 140 |
 | `check_cascade_paths` | 8708 | 2177 | 0 | 0.0% | 140 |
 | `check_migration_safety` | 1776 | 444 | 0 | 0.0% | 140 |
 | `compare_ef_model` | 8008 | 2002 | 0 | 0.0% | 140 |
 | `explain_query` | 2280 | 570 | 0 | 0.0% | 140 |
-| `find_hot_queries` | 3387 | 846 | 0 | 0.0% | 140 |
+| `find_hot_queries` | 3392 | 848 | 0 | 0.0% | 140 |
 | `infer_relationships` | 6943 | 1735 | 0 | 0.0% | 140 |
 | `scan_gdpr` | 12153 | 3038 | 0 | 0.0% | 140 |
 | `certify_query` | 471 | 117 | 0 | 0.0% | 140 |
 | `list_certified_queries` | 236 | 59 | 0 | 0.0% | 0 |
 | `query_with_receipt` | 526 | 131 | 0 | 0.0% | 140 |
-| **all** | **89491** | **22372** | **0** | **0.0%** | **2380** |
+| **all** | **89497** | **22374** | **0** | **0.0%** | **2380** |
 <!-- measure:end -->
 
 ## Line coverage per assembly (baseline of 3 December 2026)
@@ -76,3 +76,8 @@ Total 28464 bytes, about 7116 tokens, every session.
 - `tools/list` is 28 KB, about 7,100 tokens, in every session: 9.2 KB of descriptions and 19.2 KB of parameter schemas. `query_with_receipt` takes 2 KB of it (824 + 1235 bytes) and is off unless the operator enables it.
 - No answer has a `null` field, and none carries `structuredContent`: the SDK already leaves `null` out and sends the JSON once. Phase 3 of the plan (omit `null`) is therefore not done: there is nothing to omit.
 - `target` is 140 bytes in an answer, 2,380 of about 89,000 bytes (2.7 %).
+
+## After phase 2 (`query_with_receipt` listed only when enabled)
+
+By default `tools/list` loses the description (824 bytes) and the parameter schema (1,235 bytes) of `query_with_receipt`: 2,059 bytes, about 515 tokens, 7.2 % of the 28,464 bytes above, in every session. With `DbLens:AllowQueryResults=true` nothing changes. `ToolListingTests` pins both lists (17 and 18 tools), and `tool-surface.json` is untouched: the snapshot builds its own server from the whole assembly.
+

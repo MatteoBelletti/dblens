@@ -1,4 +1,6 @@
+using System.Reflection;
 using DbLens.Mcp.Tools;
+using ModelContextProtocol.Server;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,9 +18,15 @@ public static class DbLensServer
         services.AddConfiguredDatabases(configuration);
         services.AddSingleton(new NamedConnections(configuration));
 
+        // A tool the operator has not enabled is not listed: a model reads the description and the parameters of every tool in
+        // every session, and would only be refused when it called this one. The tool refuses the call as well.
+        var policy = ServerPolicy.From(configuration);
+        var tools = typeof(PingTool).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() is not null && (policy.AllowQueryResults || t != typeof(QueryWithReceiptTool)));
+
         return services
             .AddMcpServer()
-            .WithToolsFromAssembly(typeof(PingTool).Assembly)
+            .WithTools(tools)
             .WithRequestFilters(filters => filters.AddCallToolFilter(ToolErrors.Filter));
     }
 }

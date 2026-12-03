@@ -401,7 +401,7 @@ documented. No row values are included.
 
 ## `query_with_receipt`
 
-**Disabled unless the server runs with `DbLens:AllowQueryResults=true`** — it is the one tool that
+**Disabled, and not listed in `tools/list`, unless the server runs with `DbLens:AllowQueryResults=true`** — it is the one tool that
 returns values from the data. See [safety.md](safety.md#query-results).
 
 | Parameter | Default | Meaning |
