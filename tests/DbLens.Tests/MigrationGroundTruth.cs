@@ -8,7 +8,7 @@ using Npgsql;
 namespace DbLens.Tests;
 
 /// <summary>One operation of a script, with the text to run to measure it.</summary>
-internal sealed record GroundTruthUnit(MigrationStatement Statement, string Sql, string? Label = null);
+internal sealed record GroundTruthUnit(MigrationStatement Statement, string Sql, string? Label = null, string? SmallSql = null);
 
 /// <summary>What an engine did when the statement ran: the table lock it took and whether it touched every row.</summary>
 /// <param name="Rewrite">Null when the measurement is not stable, with the reason in <paramref name="Evidence"/>.</param>
@@ -70,6 +70,14 @@ internal static partial class MigrationGroundTruth
         foreach (var (unit, at) in units.Select((u, i) => (u, i)))
         {
             await beforeEach(at, unit);
+
+            if (unit.SmallSql is not null)
+            {
+                observed.Add(await PostgresWalAsync(conn, unit));
+                await Run(conn, null, unit.Sql);
+                continue;
+            }
+
             if (PostgresOutsideTransaction.IsMatch(unit.Sql))
             {
                 observed.Add(new("-", false, false, null, "cannot run inside a transaction block"));
@@ -96,6 +104,40 @@ internal static partial class MigrationGroundTruth
         }
 
         return observed;
+    }
+
+    // A statement that changes rows writes to the file of the table in place: what grows with the rows it touches is the WAL, measured
+    // on the same statement run on a table ten times smaller (warm-up first: the first change of a page after a checkpoint writes the page whole).
+    private static async Task<Observed> PostgresWalAsync(NpgsqlConnection conn, GroundTruthUnit unit)
+    {
+        await Wal(conn, unit.SmallSql!);
+        await Wal(conn, unit.Sql);
+        var (_, small1) = await Wal(conn, unit.SmallSql!);
+        var (_, small2) = await Wal(conn, unit.SmallSql!);
+        var (mode, large1) = await Wal(conn, unit.Sql);
+        var (_, large2) = await Wal(conn, unit.Sql);
+
+        var (rewrite, evidence) = Verdict(small1, small2, large1, large2, DataChangeCases.SmallRows, DataChangeCases.LargeRows);
+        return new(mode, false, false, rewrite, evidence.Replace("log", "WAL"));
+    }
+
+    private static async Task<(string Mode, long Bytes)> Wal(NpgsqlConnection conn, string sql)
+    {
+        await using var tx = await conn.BeginTransactionAsync();
+        string start;
+        await using (var lsn = new NpgsqlCommand("SELECT pg_current_wal_insert_lsn()::text", conn, tx))
+            start = (string)(await lsn.ExecuteScalarAsync())!;
+
+        await Run(conn, tx, sql);
+
+        var locks = await PostgresLocks(conn, tx);
+        await using var diff = new NpgsqlCommand("SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), @start::pg_lsn)::bigint", conn, tx);
+        diff.Parameters.AddWithValue("start", start);
+        var bytes = Convert.ToInt64(await diff.ExecuteScalarAsync());
+        await tx.RollbackAsync();
+
+        var strongest = locks.Select(l => Array.IndexOf(PostgresModes, l.Mode)).DefaultIfEmpty(-1).Max();
+        return (strongest < 0 ? "none" : PostgresModes[strongest], bytes);
     }
 
     private static async Task<Dictionary<long, long>> Filenodes(NpgsqlConnection conn, NpgsqlTransaction tx)
@@ -231,7 +273,9 @@ internal sealed record Declared(bool Rewrite, bool? BlocksWrites, string Rules)
 
         // A rule that says the statement holds a lock while it works claims writes are blocked; the others (a drop, an unrecognized statement) claim nothing about locks.
         // A primary key or a unique constraint builds an index over the whole table; the lock rule says so in its text, and only that text is read here.
+        // A change of rows without a WHERE writes in proportion to the table; with one, the rows it matches are not known.
         var rewrites = ids.Contains(MigrationRuleIds.TableRewrite)
+            || rules.Any(f => f.RuleId == MigrationRuleIds.DataBackfill && f.Metadata!["hasWhere"] is false)
             || (dialect == DatabaseDialect.SqlServer && (ids.Contains(MigrationRuleIds.IndexNotConcurrent) || rules.Any(f => f.Description.Contains("index over the whole table", StringComparison.Ordinal))));
         return new(rewrites, ids.Any(Locking.Contains) ? true : null, ids.Count == 0 ? "none" : string.Join("+", ids.Select(r => r["migration-".Length..])));
     }

@@ -66,10 +66,11 @@ public static class MigrationRuleIds
     public const string IndexNotConcurrent   = "migration-index-not-concurrent";
     public const string UnvalidatedConstraint = "migration-validated-constraint-scan";
     public const string Destructive          = "migration-destructive";
+    public const string DataBackfill         = "migration-data-backfill";
     public const string Summary              = "migration-summary";
 
     public static readonly string[] All =
-        [TableRewrite, BlockingLock, IndexNotConcurrent, UnvalidatedConstraint, Destructive, Summary];
+        [TableRewrite, BlockingLock, IndexNotConcurrent, UnvalidatedConstraint, Destructive, DataBackfill, Summary];
 }
 
 public static class CascadeRuleIds

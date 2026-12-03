@@ -158,6 +158,7 @@ public sealed class MigrationScriptTests
     [InlineData("IF @v IS NOT NULL EXEC(N'ALTER TABLE [a] ADD x INT; DROP TABLE [orders]; ALTER TABLE [a] DROP CONSTRAINT ' + @v + ';')")]
     [InlineData("IF @v IS NOT NULL EXEC(N'ALTER TABLE [a] DROP CONSTRAINT ' + @w + ';')")]
     [InlineData("DELETE FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'x' DROP TABLE [dbo].[orders]")]
+    [InlineData("UPDATE [dbo].[orders] SET [a] = 1 ALTER TABLE [dbo].[orders] DROP COLUMN [b]")]
     [InlineData("SELECT @v = [d].[name] FROM [sys].[default_constraints] [d] INNER JOIN [sys].[columns] [c] ON 1=1 WHERE 1=1 DROP TABLE orders")]
     [InlineData("DECLARE @sql nvarchar(max)")]
     public void StatementsOnlyLikeEfBookkeeping_StayUnrecognized(string sql) =>

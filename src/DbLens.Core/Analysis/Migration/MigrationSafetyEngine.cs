@@ -194,6 +194,11 @@ public static class MigrationSafetyEngine
             case MigrationOperationKind.RenameTable:
                 yield return BuildRenameFinding(statement, target);
                 break;
+
+            case MigrationOperationKind.UpdateRows:
+            case MigrationOperationKind.DeleteRows:
+                yield return BuildBackfillFinding(statement, context, target, isLarge);
+                break;
         }
     }
 
@@ -468,6 +473,31 @@ public static class MigrationSafetyEngine
                 " Confirm a backup exists and that no application still reads this object.",
             SqlFix:     null,
             Metadata:   BuildMetadata(statement, context));
+    }
+
+    private static Finding BuildBackfillFinding(
+        MigrationStatement statement, MigrationTableContext? context, string target, bool isLarge)
+    {
+        var verb = statement.Kind == MigrationOperationKind.UpdateRows ? "UPDATE" : "DELETE";
+        var scope = statement.HasWhere ? "every row its WHERE matches" : "every row of the table";
+
+        return new Finding(
+            RuleId:     MigrationRuleIds.DataBackfill,
+            Severity:   isLarge ? (statement.HasWhere ? Severity.Medium : Severity.High) : Severity.Low,
+            Category:   FindingCategory.Performance,
+            Confidence: 0.8,
+            Evidence: Evidence.Derived,
+            Table:      target,
+            Columns:    null,
+            Title:      $"{verb} of {scope} in the migration's transaction on '{target}'{SizeSuffix(context)}",
+            Description:
+                $"This {verb} touches {scope}, and a migration runs as one transaction: the rows stay locked and the log grows " +
+                "until it commits, and any later statement of the migration that needs a lock on the table waits behind them. " +
+                (statement.HasWhere ? "How many rows the WHERE matches is not known from the script. " : "") +
+                "Run the data change in batches from a separate step, committing each (a key range or a TOP / LIMIT per batch), " +
+                "and let the migration change the structure only. " + SizeSentence(context),
+            SqlFix:     null,
+            Metadata:   new Dictionary<string, object>(BuildMetadata(statement, context)) { ["hasWhere"] = statement.HasWhere });
     }
 
     private static Finding BuildRenameFinding(MigrationStatement statement, string target)
